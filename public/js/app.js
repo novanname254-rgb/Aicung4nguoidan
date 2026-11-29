@@ -1908,9 +1908,29 @@ function bindSettings() {
     }
   });
 
-  document.getElementById('btnExportData').addEventListener('click', () => {
-    window.location.href = '/api/user/export';
-  });
+  // Tải file bằng mã đăng nhập (app không dùng cookie nên không mở thẳng đường dẫn được)
+  const download = async (url, fallbackName, btn) => {
+    btn.disabled = true;
+    try {
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${AppState.token}`, 'X-Timezone': USER_TZ } });
+      if (!res.ok) throw new Error(res.status === 401 ? L('Phiên đăng nhập đã hết, hãy đăng nhập lại.', 'Your session expired; please sign in again.') : `HTTP ${res.status}`);
+      const blob = await res.blob();
+      const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || fallbackName;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (err) {
+      showToast(L('Không tải được: ', 'Download failed: ') + err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  document.getElementById('btnExportData').addEventListener('click', e => download('/api/user/export', 'lifecare-data.json', e.currentTarget));
+  document.getElementById('btnExportChats')?.addEventListener('click', e => download(`/api/ai/export?format=txt&language=${AppState.language}`, 'lifecare-chat.txt', e.currentTarget));
 
   document.getElementById('btnClearHealthHistory').addEventListener('click', async () => {
     if (confirm(AppState.language === 'vi' ? 'Bạn có chắc chắn muốn xóa toàn bộ lịch sử sức khỏe và tâm trạng?' : 'Clear all health and mood logs?')) {
