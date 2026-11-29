@@ -213,7 +213,11 @@ async function goalProgress(db, userId, goal, tz, lang = 'vi') {
 
   // Tính khả thi: thời gian còn lại có đủ không?
   let feasibility = { level: 'ok', message: null, free_minutes_until_deadline: null };
-  if (goal.status !== 'done' && remaining > 0 && goal.deadline) {
+  // Mục tiêu đã lưu từ trước mà không có thật (VD "IELTS 10.0"): cảnh báo ngay, trước mọi tính toán khác
+  const scale = goal.status !== 'done' && require('./goal-check').checkGoal({ text: `${goal.title} ${goal.description || ''}`, today, language: lang === 'en' ? 'en' : 'vi' });
+  if (scale && scale.level === 'impossible') {
+    feasibility = { level: 'impossible', message: scale.message, suggestions: scale.suggestions, free_minutes_until_deadline: null };
+  } else if (goal.status !== 'done' && remaining > 0 && goal.deadline) {
     if (goal.deadline < today) {
       feasibility = { level: 'overdue', message: T(`Đã quá hạn ${goal.deadline}, còn khoảng ${Math.round(remaining / 60 * 10) / 10} giờ chưa xong.`, `Past the deadline ${goal.deadline}, about ${Math.round(remaining / 60 * 10) / 10} hours still unfinished.`), free_minutes_until_deadline: 0 };
     } else {

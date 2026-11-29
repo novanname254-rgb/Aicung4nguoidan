@@ -1064,8 +1064,53 @@ function openGoalModal(goal = null) {
   document.getElementById('goalStatus').value = goal ? goal.status : 'active';
   document.getElementById('goalStatusGroup').style.display = goal ? '' : 'none';
   document.getElementById('goalAiRow').style.display = goal ? 'none' : '';
+  renderGoalCheck(null);
   openModal('goalModal');
+  if (goal) checkGoalForm(0);
 }
+
+// ---------------------------------------------------------------- kiểm tra mục tiêu có thực tế không (khi đang gõ)
+let goalCheckState = { check: null, accepted: false };
+let goalCheckTimer = null;
+function renderGoalCheck(check) {
+  goalCheckState = { check, accepted: false };
+  const box = document.getElementById('goalCheckBox');
+  const submit = document.querySelector('#goalForm button[type="submit"]');
+  if (submit) submit.disabled = !!(check && check.level === 'impossible');
+  if (!box) return;
+  if (!check) { box.className = 'cf-check'; box.innerHTML = ''; return; }
+  box.className = `cf-check ${check.level}`;
+  box.style.marginBottom = '14px';
+  box.innerHTML = `<p>${escapeHTML(check.message)}</p>` +
+    `<div class="cf-suggest">${(check.suggestions || []).map(s => `<button type="button" class="cf-chip" data-sg="${escapeHTML(s)}">${escapeHTML(s)}</button>`).join('')}` +
+    `${check.level === 'unrealistic' ? `<button type="button" class="cf-chip" data-keep>${L('Vẫn giữ mục tiêu này', 'Keep my goal')}</button>` : ''}</div>`;
+  box.querySelectorAll('[data-sg]').forEach(b => b.addEventListener('click', () => {
+    document.getElementById('goalTitle').value = b.dataset.sg;
+    checkGoalForm(0);
+  }));
+  box.querySelector('[data-keep]')?.addEventListener('click', () => {
+    goalCheckState.accepted = true;
+    box.className = 'cf-check';
+    box.innerHTML = '';
+  });
+}
+function checkGoalForm(delay = 450) {
+  clearTimeout(goalCheckTimer);
+  goalCheckTimer = setTimeout(async () => {
+    const goal = `${document.getElementById('goalTitle').value} ${document.getElementById('goalDesc').value}`.trim();
+    if (goal.length < 3) return renderGoalCheck(null);
+    try {
+      const r = await apiRequest('/api/goal/check', { method: 'POST', body: JSON.stringify({ goal, deadline: document.getElementById('goalDeadline').value || '', language: AppState.language }) });
+      renderGoalCheck(r.check);
+    } catch (e) { /* mất mạng: máy chủ kiểm tra lại khi lưu */ }
+  }, delay);
+}
+['goalTitle', 'goalDesc', 'goalDeadline'].forEach(id => {
+  document.addEventListener('DOMContentLoaded', () => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(id === 'goalDeadline' ? 'change' : 'input', () => checkGoalForm());
+  });
+});
 
 function openProgressModal(goalId) {
   document.getElementById('progressGoalId').value = goalId;
@@ -1595,6 +1640,8 @@ function bindPlanningUI() {
       priority: document.getElementById('goalPriority').value
     };
     if (id) body.status = document.getElementById('goalStatus').value;
+    if (goalCheckState.check && goalCheckState.check.level === 'impossible') return;
+    if (goalCheckState.accepted) body.accept_unrealistic = true;
     try {
       const res = await apiRequest(id ? `/api/goals/${id}` : '/api/goals', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
       closeModal('goalModal');
@@ -1611,7 +1658,10 @@ function bindPlanningUI() {
           `${g.estimated_minutes ? '' : ' Also estimate the total time and update the goal.'}`
         ), { intent: 'goal_breakdown' });
       }
-    } catch (err) { showToast(err.message, 'error'); }
+    } catch (err) {
+      if (err.data && err.data.goalCheck) renderGoalCheck(err.data.goalCheck); // máy chủ chặn: hiện lý do và gợi ý ngay trong form
+      else showToast(err.message, 'error');
+    }
   });
   document.getElementById('progressForm').addEventListener('submit', async e => {
     e.preventDefault();

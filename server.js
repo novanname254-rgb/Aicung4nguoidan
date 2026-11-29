@@ -10,6 +10,17 @@ const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSe
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
 const { generateLLMReply, isLLMConfigured, cleanTaskFields } = require('./server/llm-assistant');
 const { checkGoal } = require('./server/goal-check');
+
+/**
+ * Chặn mục tiêu / công việc phi thực tế ở mọi nơi tạo hoặc sửa (không chỉ trong khung chat AI).
+ * impossible (IELTS 10.0, TOEIC 1000...) luôn bị chặn; unrealistic (quá nhanh so với hạn) bị chặn
+ * trừ khi người dùng đã xác nhận giữ (allowUnrealistic). Trả về null nếu ổn.
+ */
+function rejectUnrealistic(text, { deadline = '', tz, language = 'vi', allowUnrealistic = false } = {}) {
+  const check = checkGoal({ text, deadline: deadline || '', today: P.localNow(tz).date, language: language === 'en' ? 'en' : 'vi' });
+  if (!check || (check.level === 'unrealistic' && allowUnrealistic)) return null;
+  return { status: 422, body: { success: false, message: check.message, goalCheck: check } };
+}
 const { isMailConfigured, sendMail, tempPasswordEmail } = require('./server/mailer');
 
 const PORT = process.env.PORT || 3000;
@@ -664,6 +675,8 @@ async function routeRequest(req, res) {
         if (!title || !category || !date) {
           return sendJSON(res, 400, { success: false, message: 'Title, category, and date are required.' });
         }
+        const titleProblem = rejectUnrealistic(`${title} ${description || ''}`, { tz, language: body.language, allowUnrealistic: true });
+        if (titleProblem) return sendJSON(res, titleProblem.status, titleProblem.body);
         const duration_minutes = intOrNull(body.duration_minutes, 1, 1440);
         if (Number.isNaN(duration_minutes)) return sendJSON(res, 400, { success: false, message: 'Thời lượng phải từ 1 đến 1440 phút.' });
         const deadline = P.isRealDate(body.deadline) ? body.deadline : null;
@@ -724,6 +737,10 @@ async function routeRequest(req, res) {
         }
         const duration_minutes = intOrNull(body.duration_minutes, 1, 1440);
         if (Number.isNaN(duration_minutes)) return sendJSON(res, 400, { success: false, message: 'Thời lượng phải từ 1 đến 1440 phút.' });
+        if (typeof body.title === 'string' && body.title !== existing.title) {
+          const titleProblem = rejectUnrealistic(body.title, { tz, language: body.language, allowUnrealistic: true });
+          if (titleProblem) return sendJSON(res, titleProblem.status, titleProblem.body);
+        }
         // Không cho đổi ngày/giờ đè lên công việc khác.
         // Chỉ kiểm tra khi ngày/giờ thật sự đổi (sửa tên một việc cũ đang trùng giờ vẫn được).
         const timeChanged = ['date', 'start_time', 'end_time'].some(k => body[k] !== undefined && body[k] !== '' && body[k] !== existing[k]);
@@ -1489,6 +1506,10 @@ async function routeRequest(req, res) {
         const body = await parseBody(req);
         const list = Array.isArray(body.tasks) ? body.tasks.slice(0, 120) : [];
         if (!list.length) return sendJSON(res, 400, { success: false, message: 'Không có công việc nào để áp dụng.' });
+        for (const t of list) {
+          const titleProblem = t && typeof t.title === 'string' && rejectUnrealistic(t.title, { tz, language: body.language, allowUnrealistic: true });
+          if (titleProblem) return sendJSON(res, titleProblem.status, titleProblem.body);
+        }
         const now = new Date().toISOString();
 
         // Chưa có thời gian biểu: tạo khung giờ ngủ / đi học / ăn uống từ phiếu thông tin
@@ -1686,6 +1707,8 @@ async function routeRequest(req, res) {
           const body = await parseBody(req);
           const [g, problem] = readGoal(body);
           if (problem || !g.title) return sendJSON(res, 400, { success: false, message: problem || 'Tên mục tiêu không được để trống.' });
+          const unreal = rejectUnrealistic(`${g.title} ${g.description || ''}`, { deadline: g.deadline, tz, language: lang, allowUnrealistic: !!body.accept_unrealistic });
+          if (unreal) return sendJSON(res, unreal.status, unreal.body);
           const id = 'goal_' + crypto.randomUUID();
           await db.prepare(`INSERT INTO goals (id, user_id, title, description, deadline, estimated_minutes, priority, status, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`)
@@ -1710,6 +1733,15 @@ async function routeRequest(req, res) {
           const body = await parseBody(req);
           const [g, problem] = readGoal(body);
           if (problem) return sendJSON(res, 400, { success: false, message: problem });
+          if (g.title !== undefined || g.description !== undefined || g.deadline !== undefined) {
+            const cur = await db.prepare('SELECT title, description, deadline FROM goals WHERE id = ? AND user_id = ?').get(goalId, user.id);
+            if (cur) {
+              const unreal = rejectUnrealistic(`${g.title ?? cur.title} ${g.description ?? cur.description ?? ''}`, {
+                deadline: g.deadline !== undefined ? g.deadline : cur.deadline, tz, language: lang, allowUnrealistic: !!body.accept_unrealistic
+              });
+              if (unreal) return sendJSON(res, unreal.status, unreal.body);
+            }
+          }
           const keys = Object.keys(g);
           if (!keys.length) return sendJSON(res, 400, { success: false, message: 'Không có gì để cập nhật.' });
           const r = await db.prepare(`UPDATE goals SET ${keys.map(k => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND user_id = ?`)

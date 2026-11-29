@@ -134,7 +134,10 @@ async function apiRequest(endpoint, options = {}) {
         showAuthModal(true);
         if (wasGuest) showToast(L('Phiên khách đã kết thúc. Dữ liệu khách không được lưu lại.', 'Guest session ended; guest data was not kept.'), 'error');
       }
-      throw new Error(data.message || 'Request failed');
+      const err = new Error(data.message || 'Request failed');
+      err.status = res.status;
+      err.data = data; // VD goalCheck khi mục tiêu không thực tế (422)
+      throw err;
     }
     return data;
   } catch (err) {
