@@ -31,7 +31,8 @@ const ENCRYPTED_COLUMNS = {
     'relaxed_score', 'anxiety_score', 'emotional_notes', 'journal_entry'],
   ai_chats: ['message'],
   ai_conversations: ['title'],
-  ai_memories: ['fact']
+  ai_memories: ['fact'],
+  push_subscriptions: ['endpoint', 'p256dh', 'auth']
 };
 
 let _key = null;

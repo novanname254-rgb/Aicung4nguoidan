@@ -708,9 +708,11 @@ body {
   display: flex;
   flex-direction: column;
 }
-.month-day-cell:hover {
-  border-color: var(--primary);
-  background-color: var(--primary-light);
+@media (hover: hover) {
+  .month-day-cell:hover {
+    border-color: var(--primary);
+    background-color: var(--primary-light);
+  }
 }
 .month-day-cell.today {
   border: 2px solid var(--primary);
@@ -2403,3 +2405,55 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 @media (max-width: 768px) {
   #aiChatDrawer.active ~ #reminderStack { display: none; }
 }
+
+/* Lịch tháng trên điện thoại: số ngày và "xong/tổng" xếp dọc để không bị cắt */
+@media (max-width: 768px) {
+  .month-day-cell { padding: 4px; min-width: 0; overflow: hidden; }
+  .month-day-cell .day-num { flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.15; }
+  .month-day-cell .day-count { font-size: 0.6rem; font-weight: 600; color: var(--text-muted); }
+  .month-day-cell .day-dots { display: flex; flex-wrap: wrap; gap: 2px; margin-top: auto; }
+  .month-day-cell .cat-dot { width: 6px; height: 6px; }
+}
+
+/* ==========================================================
+   Hướng dẫn người mới
+   ========================================================== */
+.onb-overlay {
+  position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(15, 23, 42, 0.45); animation: fadeIn 0.2s ease;
+}
+.onb-card {
+  width: min(520px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px 22px 22px;
+  background: var(--bg-card); color: var(--text-main); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+}
+.onb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.onb-steps { display: flex; gap: 6px; }
+.onb-steps i { width: 28px; height: 5px; border-radius: 3px; background: var(--border-color); transition: background 0.2s; }
+.onb-steps i.on { background: var(--primary); }
+.onb-skip { border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.86rem; font-weight: 600; cursor: pointer; padding: 6px 8px; border-radius: var(--radius-sm); }
+.onb-skip:hover { color: var(--text-heading); background: var(--bg-subtle); }
+.onb-hello { margin: 0 0 4px; font-size: 0.95rem; color: var(--text-muted); font-weight: 600; }
+.onb-title { margin: 0 0 6px; font-size: 1.3rem; font-weight: 800; color: var(--text-heading); }
+.onb-sub { margin: 0 0 16px; font-size: 0.9rem; line-height: 1.5; color: var(--text-muted); }
+.onb-goal { display: flex; flex-direction: column; gap: 12px; }
+.onb-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.onb-actions .btn { min-height: 44px; }
+@media (max-width: 768px) {
+  .onb-overlay { align-items: flex-end; padding: 0; }
+  .onb-card { width: 100%; max-height: 92vh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 18px 16px calc(18px + var(--safe-bottom, 0px)); }
+  .onb-actions .btn { flex: 1; }
+}
+
+/* Trợ lý AI: đang nghĩ / đang viết dần */
+.chat-msg.thinking { color: var(--text-muted); font-style: italic; }
+.chat-msg.thinking::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(4) infinite; }
+@keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+.chat-msg.streaming::after { content: '▍'; margin-left: 1px; color: var(--primary); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .chat-msg.thinking::after, .chat-msg.streaming::after { animation: none; } }
+
+/* Cài đặt: nhắc khi đã tắt app */
+.push-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 18px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--bg-subtle); }
+.push-row p { margin: 4px 0 0; font-size: 0.82rem; }
+.push-row .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.push-row [hidden] { display: none !important; }

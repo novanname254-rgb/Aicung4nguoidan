@@ -1,16 +1,18 @@
-const CACHE_NAME = 'lifecare-cache-v32';
+const CACHE_NAME = 'lifecare-cache-v34';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/css/style.css?v=20261130b',
-  '/js/i18n.js?v=20261130b',
-  '/js/i18n-auto.js?v=20261130b',
-  '/js/app.js?v=20261130b',
-  '/js/planning-ui.js?v=20261130b',
-  '/js/chat-forms.js?v=20261130b',
-  '/js/create-studio.js?v=20261130b',
-  '/js/ai-sessions.js?v=20261130b',
-  '/js/ai-bubble.js?v=20261130b',
+  '/css/style.css?v=20261130d',
+  '/js/i18n.js?v=20261130d',
+  '/js/i18n-auto.js?v=20261130d',
+  '/js/app.js?v=20261130d',
+  '/js/planning-ui.js?v=20261130d',
+  '/js/chat-forms.js?v=20261130d',
+  '/js/create-studio.js?v=20261130d',
+  '/js/ai-sessions.js?v=20261130d',
+  '/js/ai-bubble.js?v=20261130d',
+  '/js/onboarding.js?v=20261130d',
+  '/js/push-ui.js?v=20261130d',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg'
@@ -74,6 +76,26 @@ self.addEventListener('notificationclick', (event) => {
       const win = wins.find((w) => 'focus' in w);
       if (win) return win.focus();
       return self.clients.openWindow('/');
+    })
+  );
+});
+
+// Nhắc việc khi đã tắt app (Web Push): máy chủ gửi { title, body, tag, url }
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'LifeCare', body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
+      // App đang mở trên màn hình: thẻ nhắc trong app đã hiện, không báo trùng
+      if (!data.force && wins.some((w) => w.visibilityState === 'visible' && w.focused)) return;
+      return self.registration.showNotification(data.title || 'LifeCare', {
+        body: data.body || '',
+        tag: data.tag || 'lifecare',
+        renotify: true,
+        icon: '/icons/icon-192.svg',
+        badge: '/icons/icon-192.svg',
+        data: { url: data.url || '/' }
+      });
     })
   );
 });

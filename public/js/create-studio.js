@@ -108,11 +108,14 @@ const CreateStudio = (() => {
     });
   }
 
-  async function open() {
+  /** opts.goal: mục tiêu đã có sẵn (VD từ hướng dẫn người mới), không hỏi lại câu mục tiêu. */
+  async function open(opts = {}) {
     if (!root) build();
     S.open = true;
     S.stepIdx = 0;
     S.answers = {};
+    const presetGoal = typeof opts.goal === 'string' ? opts.goal.trim().slice(0, 200) : '';
+    if (presetGoal) S.answers.goal = presetGoal;
     S.draft = [];
     S.applied = false;
     S.appliedUntil = null;

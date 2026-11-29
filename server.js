@@ -11,6 +11,7 @@ const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance,
 const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require('./server/llm-assistant');
 const { checkGoal } = require('./server/goal-check');
 const Conv = require('./server/conversations');
+const Push = require('./server/push');
 
 /**
  * Chặn mục tiêu / công việc phi thực tế ở mọi nơi tạo hoặc sửa (không chỉ trong khung chat AI).
@@ -158,14 +159,38 @@ async function handleRequest(req, res) {
   proxy.writeHead = (...args) => { pending = pending || {}; pending.head = args; return proxy; };
   proxy.setHeader = (...args) => realRes.setHeader(...args);
   proxy.end = (...args) => { pending = pending || {}; pending.body = args; return proxy; };
+  // Trả lời dạng stream (SSE): gửi header và từng đoạn chữ ngay; kết quả cuối (sendJSON) được gửi thành
+  // sự kiện "done" SAU khi đã lưu dữ liệu, như các request thường.
+  proxy.startStream = () => {
+    pending = pending || {};
+    pending.stream = true;
+    realRes.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+      'Access-Control-Allow-Origin': '*'
+    });
+    if (typeof realRes.flushHeaders === 'function') realRes.flushHeaders();
+    return obj => { if (!realRes.writableEnded) realRes.write(`data: ${JSON.stringify(obj)}\n\n`); };
+  };
 
   await routeRequest(req, proxy);
 
+  const streamEnd = obj => { realRes.write(`data: ${JSON.stringify(obj)}\n\n`); realRes.end(); };
   try {
     if (getDb().isDirty()) await getDb().persist();
   } catch (err) {
     console.error('[LifeCare Server] Persist failed:', err.message);
-    return sendJSON(realRes, 503, { success: false, message: 'Đã xử lý nhưng chưa lưu được dữ liệu: ' + err.message + '. Thử lại nhé.' });
+    const failed = { success: false, message: 'Đã xử lý nhưng chưa lưu được dữ liệu: ' + err.message + '. Thử lại nhé.' };
+    if (pending && pending.stream) return streamEnd({ type: 'done', status: 503, ...failed });
+    return sendJSON(realRes, 503, failed);
+  }
+  if (pending && pending.stream) {
+    let payload = {};
+    try { payload = JSON.parse(String((pending.body || [])[0] || '{}')); } catch (e) { payload = { success: false, message: 'Bad response' }; }
+    const status = pending.head ? pending.head[0] : 200;
+    const v = req._authUserId ? getDb().dataVersion(req._authUserId) : null;
+    return streamEnd({ ...payload, type: 'done', status, dataVersion: v || undefined, replyType: payload.type });
   }
   if (req._authUserId) {
     const v = getDb().dataVersion(req._authUserId);
@@ -182,7 +207,7 @@ async function handleRequest(req, res) {
 async function migrateGuestData(guest, newUserId) {
   const db = getDb();
   const tables = ['user_settings', 'goals', 'tasks', 'progress_logs', 'routine_blocks', 'disruptions',
-    'health_checkins', 'mood_checkins', 'notifications', 'ai_conversations', 'ai_chats', 'ai_memories'];
+    'health_checkins', 'mood_checkins', 'notifications', 'ai_conversations', 'ai_chats', 'ai_memories', 'push_subscriptions', 'push_sent'];
   await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(guest.id);
   await db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(guest.id);
   for (const t of tables) {
@@ -1142,6 +1167,42 @@ async function routeRequest(req, res) {
         return sendJSON(res, 405, { success: false, message: 'Method not allowed.' });
       }
 
+      // Nhắc việc bằng Web Push (khi đã tắt app)
+      // GET /api/push/tick: dịch vụ hẹn giờ gọi ~5 phút/lần, header "Authorization: Bearer <CRON_SECRET>"
+      if (pathname === '/api/push/tick' && (method === 'GET' || method === 'POST')) {
+        const secret = process.env.CRON_SECRET;
+        const given = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || String(parsedUrl.query.key || '');
+        const ok = secret && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+        if (!ok) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        return sendJSON(res, 200, { success: true, ...(await Push.tick(db)) });
+      }
+      // GET /api/push/status · POST /api/push/subscribe {subscription, tz, language} · POST /api/push/unsubscribe {endpoint} · POST /api/push/test
+      if (pathname.startsWith('/api/push/')) {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        if (pathname === '/api/push/status' && method === 'GET') {
+          return sendJSON(res, 200, { success: true, configured: Push.isPushConfigured(), publicKey: process.env.VAPID_PUBLIC_KEY || null, devices: await Push.countSubscriptions(db, user.id) });
+        }
+        if (method !== 'POST') return sendJSON(res, 405, { success: false, message: 'Method not allowed.' });
+        const body = await parseBody(req);
+        if (pathname === '/api/push/subscribe') {
+          if (!Push.isPushConfigured()) return sendJSON(res, 503, { success: false, message: 'Máy chủ chưa bật nhắc việc khi tắt app (thiếu VAPID key).' });
+          if (user.is_guest || isGuestId(user.id)) return sendJSON(res, 403, { success: false, message: 'Tài khoản khách không dùng được nhắc việc khi tắt app. Tạo tài khoản để bật.' });
+          const ok = await Push.subscribe(db, user.id, { subscription: body.subscription, tz: body.tz || tz, language: body.language });
+          if (!ok) return sendJSON(res, 400, { success: false, message: 'Đăng ký thông báo không hợp lệ.' });
+          return sendJSON(res, 200, { success: true, devices: await Push.countSubscriptions(db, user.id) });
+        }
+        if (pathname === '/api/push/unsubscribe') {
+          await Push.unsubscribe(db, user.id, typeof body.endpoint === 'string' ? body.endpoint : null);
+          return sendJSON(res, 200, { success: true, devices: await Push.countSubscriptions(db, user.id) });
+        }
+        if (pathname === '/api/push/test') {
+          const n = await Push.sendTest(db, user.id, body.language);
+          return sendJSON(res, 200, { success: true, sent: n });
+        }
+        return sendJSON(res, 404, { success: false, message: 'Not found.' });
+      }
+
       // Điều AI ghi nhớ về người dùng (dùng chung mọi phiên): GET /api/ai/memory · DELETE /api/ai/memory[/:id]
       if (pathname === '/api/ai/memory' || pathname.startsWith('/api/ai/memory/')) {
         const user = await getAuthUser(req);
@@ -1250,7 +1311,9 @@ async function routeRequest(req, res) {
 
         if (!aiResult && isLLMConfigured()) {
           // Trợ lý LLM (Groq): đọc dữ liệu của người dùng và tự thêm / sửa / xoá việc trong lịch.
-          aiResult = await generateLLMReply(db, user, userMessage, { mode, language, intent, tz, draftTasks: Array.isArray(body.draft) ? body.draft : null, historySince, conversationId });
+          // body.stream: gửi dần từng đoạn chữ (SSE) cho khung chat ✨; màn hình "Tạo lịch trình" vẫn chờ JSON.
+          const emit = body.stream === true && intent !== 'create_schedule' && typeof res.startStream === 'function' ? res.startStream() : null;
+          aiResult = await generateLLMReply(db, user, userMessage, { mode, language, intent, tz, draftTasks: Array.isArray(body.draft) ? body.draft : null, historySince, conversationId, onEvent: emit });
         } else if (!aiResult) {
           // Chưa cấu hình GROQ_API_KEY: dùng bộ luật cũ.
           const recentHealth = await db.prepare('SELECT * FROM health_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 7').all(user.id);

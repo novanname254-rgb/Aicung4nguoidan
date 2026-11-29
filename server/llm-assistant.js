@@ -14,13 +14,13 @@ const P = require('./planning');
 const { checkGoal } = require('./goal-check');
 const Conv = require('./conversations');
 
-const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_URL = process.env.GROQ_API_URL || 'https://api.groq.com/openai/v1/chat/completions'; // đổi được để chạy thử với máy chủ giả
 const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 // Groq tính hạn mức token/phút RIÊNG cho từng model: hết hạn mức ở model chính thì chuyển sang model này.
 // Đặt GROQ_FALLBACK_MODEL=none để tắt.
 const FALLBACK_MODEL = process.env.GROQ_FALLBACK_MODEL === 'none' ? null : (process.env.GROQ_FALLBACK_MODEL || 'openai/gpt-oss-20b');
 // Dự phòng khi Groq lỗi / hết lượt: Gemini qua cổng tương thích OpenAI của Google.
-// Gói miễn phí của Gemini cho phép Google dùng dữ liệu gửi lên, nên chỉ gửi bản rút gọn (xem buildAppState lite).
+// Lưu ý: gói miễn phí của Gemini cho phép Google dùng dữ liệu gửi lên để cải thiện sản phẩm. Chủ dự án đã đồng ý gửi đầy đủ dữ liệu cho Gemini dự phòng.
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const REQUEST_BUDGET_MS = 55000; // Vercel cắt hàm sau 60 giây
@@ -442,8 +442,8 @@ function intakeLine(user) {
 const draftLine = d => [d.id, d.date, d.start_time ? `${d.start_time}-${d.end_time || ''}` : 'allday', d.title, d.category, d.priority, d.duration_minutes ? `${d.duration_minutes}m` : ''].join('|');
 
 /**
- * lite = true: bản gửi cho Gemini (gói miễn phí). Chỉ lịch, khung giờ, mục tiêu, giờ giấc;
- * không có tên, tâm lý nền, sức khoẻ, tâm trạng, ghi chú gián đoạn.
+ * lite = true: bản rút gọn (chỉ lịch, khung giờ, mục tiêu, giờ giấc; không tên, tâm lý nền, sức khoẻ, tâm trạng,
+ * ghi chú gián đoạn). Hiện không dùng: Gemini dự phòng nhận bản đầy đủ như Groq.
  */
 async function buildAppState(db, user, language, tz, { lite = false } = {}) {
   const now = P.localNow(tz);
@@ -485,14 +485,17 @@ async function buildAppState(db, user, language, tz, { lite = false } = {}) {
   ].join('\n');
 }
 
-async function callGroq(messages, model, { json = false, provider = 'groq', timeoutMs = 50000 } = {}) {
+async function callGroq(messages, model, { json = false, provider = 'groq', timeoutMs = 50000, onDelta = null } = {}) {
   const gemini = provider === 'gemini';
+  // onDelta: gửi dần từng đoạn chữ cho người dùng (chỉ Groq, không áp dụng cho chế độ JSON / bản nháp)
+  const stream = typeof onDelta === 'function' && !json && !gemini;
   // Gemini: không gửi response_format (tài liệu cổng OpenAI chưa nêu rõ json_object); prompt đã yêu cầu chỉ trả JSON
   const body = gemini
     ? (json ? { model, messages, max_tokens: 4000 } : { model, messages, tools: GEMINI_TOOLS, tool_choice: 'auto', max_tokens: 4000 })
     : (json
       ? { model, messages, response_format: { type: 'json_object' }, max_completion_tokens: 2500 }
       : { model, messages, tools: TOOLS, tool_choice: 'auto', max_completion_tokens: 2000 });
+  if (stream) body.stream = true;
   const res = await fetch(gemini ? GEMINI_URL : GROQ_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${gemini ? process.env.GEMINI_API_KEY : process.env.GROQ_API_KEY}` },
@@ -509,7 +512,53 @@ async function callGroq(messages, model, { json = false, provider = 'groq', time
     err.retryAfterMs = header > 0 ? header * 1000 : m ? Number(m[1]) * (m[2].toLowerCase() === 'ms' ? 1 : 1000) : 5000;
     throw err;
   }
-  return res.json();
+  return stream ? readStream(res, onDelta) : res.json();
+}
+
+/**
+ * Đọc câu trả lời dạng stream (SSE, chuẩn OpenAI) và ghép lại thành đúng dạng như khi không stream:
+ * { choices: [{ message: { content, tool_calls } }] }. Mỗi đoạn chữ mới được báo qua onDelta.
+ */
+async function readStream(res, onDelta) {
+  const decoder = new TextDecoder();
+  let buf = '';
+  let content = '';
+  const calls = [];
+  const handle = line => {
+    if (!line.startsWith('data:')) return;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    let chunk;
+    try { chunk = JSON.parse(data); } catch { return; }
+    if (chunk.error) {
+      const err = new Error(`Groq stream error: ${chunk.error.message || JSON.stringify(chunk.error).slice(0, 200)}`);
+      err.status = chunk.error.status || 500;
+      throw err;
+    }
+    const delta = chunk.choices?.[0]?.delta || {};
+    if (delta.content) {
+      content += delta.content;
+      try { onDelta(delta.content); } catch { /* người dùng đã đóng kết nối: vẫn đọc tiếp cho xong lượt */ }
+    }
+    for (const tc of delta.tool_calls || []) {
+      const i = Number.isInteger(tc.index) ? tc.index : calls.length;
+      const c = calls[i] || (calls[i] = { id: '', type: 'function', function: { name: '', arguments: '' } });
+      if (tc.id) c.id = tc.id;
+      if (tc.function?.name) c.function.name += tc.function.name;
+      if (tc.function?.arguments) c.function.arguments += tc.function.arguments;
+    }
+  };
+  for await (const part of res.body) {
+    buf += decoder.decode(part, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      handle(buf.slice(0, nl).trim());
+      buf = buf.slice(nl + 1);
+    }
+  }
+  if (buf.trim()) handle(buf.trim());
+  const toolCalls = calls.filter(Boolean);
+  return { choices: [{ message: { content, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) } }] };
 }
 
 /**
@@ -523,7 +572,8 @@ async function callGroqResilient(messages, ctx) {
         const left = REQUEST_BUDGET_MS - (Date.now() - ctx.requestStartedAt);
         return await callGroq(messages, GEMINI_MODEL, { json: !!ctx.json, provider: 'gemini', timeoutMs: Math.max(5000, Math.min(40000, left)) });
       }
-      return await callGroq(messages, ctx.model, { json: !!ctx.json });
+      if (ctx.onEvent) ctx.onEvent({ type: 'turn' }); // lần gọi mới (kể cả thử lại): bỏ chữ dở của lần trước
+      return await callGroq(messages, ctx.model, { json: !!ctx.json, onDelta: ctx.onEvent ? text => ctx.onEvent({ type: 'delta', text }) : null });
     } catch (err) {
       // Model viết lệnh gọi công cụ hỏng (JSON sai / sai schema): thử lại một lần
       if (err.status === 400 && /tool_use_failed|tool call validation failed|parse tool call|json_validate_failed|valid JSON/i.test(err.message) && !ctx.retriedTool) {
@@ -599,7 +649,7 @@ async function aiStatus({ ping = false } = {}) {
  * Trả lời một tin nhắn. Tin nhắn của người dùng phải đã được lưu vào ai_chats trước khi gọi.
  * @returns {{ reply: string, type: string, tasksChanged: object }}
  */
-async function generateLLMReply(db, user, userMessage, { mode = 'general', language = 'vi', intent = null, tz, draftTasks = null, historySince = null, conversationId = null } = {}) {
+async function generateLLMReply(db, user, userMessage, { mode = 'general', language = 'vi', intent = null, tz, draftTasks = null, historySince = null, conversationId = null, onEvent = null } = {}) {
   const changes = { added: 0, updated: 0, deleted: 0, goals: 0, progress: 0, disruptions: 0 };
   // Màn hình "Tạo lịch trình": AI chỉ sửa bản nháp, người dùng bấm "Áp dụng" mới lưu.
   const draft = intent === 'create_schedule' ? cleanDraft(draftTasks) : null;
@@ -619,11 +669,13 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
   while (past.length && past[0].role !== 'user') past.shift();
 
   const requestStartedAt = Date.now();
-  // lite = bản gửi Gemini: không lịch sử chat (có thể chứa chuyện cảm xúc), không tên / sức khoẻ / tâm trạng
+  // lite = bản gửi Gemini dự phòng: nay gửi đầy đủ như Groq (người dùng đã đồng ý); giữ tham số để dễ bật lại chế độ rút gọn
   const buildMessages = async lite => {
-    let appState = await buildAppState(db, user, language, tz, { lite });
-    // Ghi nhớ chung giữa các phiên (không gửi cho Gemini, như lịch sử chat)
-    if (!lite && !draft) appState += `\n${await Conv.memoryContext(db, user.id, conversationId)}`;
+    // Gemini dự phòng nhận đầy đủ như Groq (người dùng đã đồng ý): tên, tâm lý nền, sức khoẻ, tâm trạng, ghi chú gián đoạn
+    let appState = await buildAppState(db, user, language, tz);
+    // Ghi nhớ chung giữa các phiên + tên các phiên chat gần đây. Gemini dự phòng (lite) cũng nhận (người dùng đã đồng ý),
+    // để khi Groq lỗi AI vẫn nhớ người dùng và nối được các phiên.
+    if (!draft) appState += `\n${await Conv.memoryContext(db, user.id, conversationId)}`;
     if (draft) {
       appState += `\ndraft (id|date|time|title|category|priority|duration), not saved yet:\n${draft.tasks.map(draftLine).join('\n') || 'empty'}`;
       // Gửi sẵn giờ trống 7 ngày tới để AI lập bản nháp trong MỘT lần gọi (gói miễn phí Groq ~8.000 token/phút).
@@ -636,11 +688,12 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
     if (INTENT_HINTS[intent]) system += `\n\nPurpose of this request: ${INTENT_HINTS[intent]}`;
     return [
       { role: 'system', content: system },
-      ...(lite ? [] : past.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.message).slice(0, HISTORY_MSG_CHARS) }))),
+      // Lịch sử chat của phiên đang mở: gửi cho cả Groq lẫn Gemini dự phòng (người dùng đã đồng ý)
+      ...past.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.message).slice(0, HISTORY_MSG_CHARS) })),
       { role: 'user', content: `<app_state>\n${appState}\n</app_state>\n\n${userMessage.slice(0, 4000)}` }
     ];
   };
-  const groqCtx = () => ({ provider: 'groq', model: MODEL, startedAt: Date.now(), requestStartedAt, triedFallback: false, primaryBlockedUntil: 0, json: !!draft });
+  const groqCtx = () => ({ provider: 'groq', model: MODEL, startedAt: Date.now(), requestStartedAt, triedFallback: false, primaryBlockedUntil: 0, json: !!draft, onEvent: draft ? null : onEvent });
   const geminiCtx = () => ({ provider: 'gemini', startedAt: Date.now(), requestStartedAt, json: !!draft });
   // Còn đủ thời gian và chưa đổi dữ liệu nào thì mới chuyển sang Gemini (chạy lại từ đầu, tránh thêm việc hai lần)
   const canFallBack = () => hasGemini() && !Object.values(changes).some(Boolean) && REQUEST_BUDGET_MS - (Date.now() - requestStartedAt) > 8000;
@@ -663,6 +716,7 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
       const data = await callGroqResilient(messages, ctx);
       const msg = data.choices?.[0]?.message || {};
       if (msg.content) reply += (reply ? '\n\n' : '') + msg.content.trim();
+      if (ctx.onEvent && msg.content) ctx.onEvent({ type: 'turn_end' });
       const calls = msg.tool_calls || [];
       messages.push({ role: 'assistant', content: msg.content || '', ...(calls.length ? { tool_calls: calls } : {}) });
       if (calls.length === 0) break;
@@ -728,7 +782,8 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
   }
   if (!hasGemini()) return errorResult(firstErr || new Error('No AI provider configured'));
   try {
-    console.warn('[LifeCare AI] Chuyển sang Gemini (dữ liệu rút gọn)');
+    console.warn('[LifeCare AI] Chuyển sang Gemini dự phòng');
+    if (onEvent) onEvent({ type: 'reset' }); // bỏ chữ Groq đã gửi dở, Gemini trả lời lại từ đầu
     return await run(await buildMessages(true), geminiCtx());
   } catch (err) {
     console.error('[LifeCare AI] Gemini call failed:', err.message);

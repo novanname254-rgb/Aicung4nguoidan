@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261130b" />
+  <link rel="stylesheet" href="/css/style.css?v=20261130d" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -44,7 +44,7 @@
         </div>
         <div class="form-group">
           <label data-i18n="email">Địa chỉ Email</label>
-          <input type="email" id="loginEmail" class="form-control" placeholder="alex.balance@lifecare.app" />
+          <input type="email" id="loginEmail" class="form-control" placeholder="ban@email.com" />
         </div>
         <div class="form-group">
           <label data-i18n="password">Mật khẩu</label>
@@ -114,7 +114,7 @@
         </p>
         <div class="form-group">
           <label data-i18n="email">Địa chỉ Email</label>
-          <input type="email" id="forgotEmail" class="form-control" placeholder="alex.balance@lifecare.app" required />
+          <input type="email" id="forgotEmail" class="form-control" placeholder="ban@email.com" required />
         </div>
         <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="sendInstructions">Gửi hướng dẫn</button>
         <p style="text-align: center; margin-top: 16px; font-size: 0.85rem;">
@@ -174,10 +174,10 @@
       <!-- Sidebar User Profile Footer -->
       <div class="sidebar-footer">
         <div class="user-mini-card">
-          <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80" alt="Avatar" class="user-avatar" id="sidebarAvatar" />
+          <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80" alt="" class="user-avatar" id="sidebarAvatar" />
           <div class="user-info">
-            <div class="name" id="sidebarUserName">Alex Rivera</div>
-            <div class="email" id="sidebarUserEmail">alex.balance@lifecare.app</div>
+            <div class="name" id="sidebarUserName"></div>
+            <div class="email" id="sidebarUserEmail"></div>
           </div>
         </div>
         <button class="btn-icon" id="sidebarLogoutBtn" title="Logout">
@@ -210,7 +210,7 @@
           <!-- Ảnh đại diện: menu tài khoản (ngôn ngữ, sáng/tối, cài đặt, đăng xuất) -->
           <div class="user-menu-wrap">
             <button type="button" class="user-menu-btn" id="userMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="userMenu" aria-label="Tài khoản và tuỳ chọn">
-              <img src="/icons/icon-192.svg" alt="" class="user-avatar" id="headerAvatar" />
+              <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80" alt="" class="user-avatar" id="headerAvatar" />
             </button>
             <div class="user-menu" id="userMenu" role="menu" hidden>
               <div class="user-menu-head">
@@ -997,6 +997,17 @@
                     <span id="notifPermissionText" class="muted-text">Thông báo trình duyệt: đang kiểm tra...</span>
                     <button type="button" class="btn btn-secondary" id="btnEnableBrowserNotif">🔔 Bật thông báo trình duyệt</button>
                   </div>
+                  <div class="push-row">
+                    <div>
+                      <strong>📲 Nhắc cả khi đã tắt app</strong>
+                      <p id="pushStatusText" class="muted-text">Đang kiểm tra…</p>
+                    </div>
+                    <div class="btn-row">
+                      <button type="button" class="btn btn-primary" id="btnPushEnable" hidden>Bật</button>
+                      <button type="button" class="btn btn-secondary" id="btnPushTest" hidden>Gửi thử</button>
+                      <button type="button" class="btn btn-ghost" id="btnPushDisable" hidden>Tắt</button>
+                    </div>
+                  </div>
 
                   <div class="form-row">
                     <div class="form-group">
@@ -1478,13 +1489,15 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261130b"></script>
-  <script src="/js/i18n-auto.js?v=20261130b"></script>
-  <script src="/js/app.js?v=20261130b"></script>
-  <script src="/js/planning-ui.js?v=20261130b"></script>
-  <script src="/js/chat-forms.js?v=20261130b"></script>
-  <script src="/js/create-studio.js?v=20261130b"></script>
-  <script src="/js/ai-sessions.js?v=20261130b"></script>
-  <script src="/js/ai-bubble.js?v=20261130b"></script>
+  <script src="/js/i18n.js?v=20261130d"></script>
+  <script src="/js/i18n-auto.js?v=20261130d"></script>
+  <script src="/js/app.js?v=20261130d"></script>
+  <script src="/js/planning-ui.js?v=20261130d"></script>
+  <script src="/js/chat-forms.js?v=20261130d"></script>
+  <script src="/js/create-studio.js?v=20261130d"></script>
+  <script src="/js/ai-sessions.js?v=20261130d"></script>
+  <script src="/js/ai-bubble.js?v=20261130d"></script>
+  <script src="/js/onboarding.js?v=20261130d"></script>
+  <script src="/js/push-ui.js?v=20261130d"></script>
 </body>
 </html>

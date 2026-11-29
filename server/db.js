@@ -17,7 +17,7 @@ const { encryptRows, decryptRows, encryptValue, decryptValue } = require('./cryp
 const TABLES = [
   'users', 'user_settings', 'sessions', 'password_resets',
   'goals', 'tasks', 'progress_logs', 'routine_blocks', 'disruptions',
-  'health_checkins', 'mood_checkins', 'notifications', 'ai_conversations', 'ai_chats', 'ai_memories'
+  'health_checkins', 'mood_checkins', 'notifications', 'ai_conversations', 'ai_chats', 'ai_memories', 'push_subscriptions', 'push_sent'
 ];
 
 const SCHEMA = `
@@ -219,6 +219,26 @@ const SCHEMA = `
     fact TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    tz TEXT,
+    language TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS push_sent (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
