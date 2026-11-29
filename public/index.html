@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>LifeCare – Cuộc Sống & Sự Cân Bằng</title>
+  <title>LifeCare – Sống cân bằng mỗi ngày</title>
   <meta name="description" content="Personal planner & health care platform to balance your schedules, physical health, and emotional well-being." />
 
   <!-- PWA Meta Tags -->
@@ -18,8 +18,8 @@
   <!-- Google Font & Stylesheets -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261129c" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css?v=20261129k" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -31,7 +31,7 @@
       <div class="modal-header">
         <div>
           <h3 id="authModalTitle" data-i18n="signInTitle">Đăng Nhập LifeCare</h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;" data-i18n="brandTagline">Cuộc Sống & Sự Cân Bằng</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;" data-i18n="brandTagline">Sống cân bằng mỗi ngày</p>
         </div>
         <button class="modal-close" id="authModalClose" style="display: none;">✕</button>
       </div>
@@ -101,7 +101,7 @@
           <label data-i18n="goals">Mục tiêu sức khỏe cá nhân</label>
           <input type="text" id="regGoals" class="form-control" placeholder="e.g. Ngủ 8h, đi bộ hằng ngày, giảm căng thẳng" />
         </div>
-        <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="createAccountBtn">Tạo Tài Khoản</button>
+        <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="createAccountBtn">Tạo tài khoản</button>
         <p style="text-align: center; margin-top: 16px; font-size: 0.85rem; color: var(--text-muted);">
           <span data-i18n="alreadyHaveAccount">Đã có tài khoản?</span> <a href="#" id="showLoginLink" style="color: var(--primary); font-weight: 700; text-decoration: none;" data-i18n="signInBtn">Đăng nhập</a>
         </p>
@@ -116,7 +116,7 @@
           <label data-i18n="email">Địa chỉ Email</label>
           <input type="email" id="forgotEmail" class="form-control" placeholder="alex.balance@lifecare.app" required />
         </div>
-        <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="sendInstructions">Gửi Hướng Dẫn</button>
+        <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="sendInstructions">Gửi hướng dẫn</button>
         <p style="text-align: center; margin-top: 16px; font-size: 0.85rem;">
           <a href="#" id="backToLoginLink" style="color: var(--primary); text-decoration: none; font-weight: 600;" data-i18n="backToSignIn">← Quay lại đăng nhập</a>
         </p>
@@ -137,56 +137,52 @@
           </div>
           <div>
             <div class="brand-title" data-i18n="brandTitle">LifeCare</div>
-            <div class="brand-tagline" data-i18n="brandTagline">Cuộc Sống & Sự Cân Bằng</div>
+            <div class="brand-tagline" data-i18n="brandTagline">Sống cân bằng mỗi ngày</div>
           </div>
         </a>
       </div>
 
       <!-- Navigation Links -->
-      <nav class="sidebar-nav">
+      <nav class="sidebar-nav" aria-label="Điều hướng chính">
         <button class="nav-link active" data-view="dashboard">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
-          <span data-i18n="navDashboard">Bảng Điều Khiển</span>
+          <span data-i18n="navDashboard">Hôm nay</span>
         </button>
-
+        <p class="nav-group" data-i18n="navGroupPlan">Lập kế hoạch</p>
         <button class="nav-link" data-view="planner">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-          <span data-i18n="navPlanner">Kế Hoạch Của Tôi</span>
+          <span data-i18n="navPlanner">Lịch & công việc</span>
         </button>
-
         <button class="nav-link" data-view="routine">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
-          <span data-i18n="navRoutine">Thời Gian Biểu</span>
+          <span data-i18n="navRoutine">Thời gian biểu</span>
         </button>
-
         <button class="nav-link" data-view="goals">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
-          <span data-i18n="navGoals">Mục Tiêu & Tiến Độ</span>
+          <span data-i18n="navGoals">Mục tiêu</span>
         </button>
-
+        <p class="nav-group" data-i18n="navGroupHealth">Sức khoẻ</p>
         <button class="nav-link" data-view="physical">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-          <span data-i18n="navPhysical">Sức Khỏe Thể Chất</span>
+          <span data-i18n="navPhysical">Thể chất</span>
         </button>
-
         <button class="nav-link" data-view="mental">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
-          <span data-i18n="navMental">Sức Khỏe Tinh Thần</span>
+          <span data-i18n="navMental">Tinh thần</span>
         </button>
-
+        <p class="nav-group" data-i18n="navGroupReview">Nhìn lại</p>
         <button class="nav-link" data-view="timeline">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          <span data-i18n="navTimeline">Dòng Thời Gian</span>
+          <span data-i18n="navTimeline">Dòng thời gian</span>
         </button>
-
         <button class="nav-link" data-view="statistics">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-          <span data-i18n="navStatistics">Thống Kê & Báo Cáo</span>
+          <span data-i18n="navStatistics">Báo cáo</span>
         </button>
-
+        <div class="nav-spacer"></div>
         <button class="nav-link" data-view="settings">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span data-i18n="navSettings">Cài Đặt & Quyền Riêng Tư</span>
+          <span data-i18n="navSettings">Cài đặt</span>
         </button>
       </nav>
 
@@ -213,20 +209,20 @@
           <button class="mobile-toggle" id="mobileMenuBtn">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
-          <div class="page-title" id="pageTitle" data-i18n="navDashboard">Bảng Điều Khiển</div>
+          <div class="page-title" id="pageTitle" data-i18n="navDashboard">Hôm nay</div>
         </div>
 
         <div class="header-right">
-          <!-- Language Toggle Button -->
-          <button class="lang-btn" id="langSwitchBtn" title="Đổi ngôn ngữ">
-            <span id="currentLangFlag">🇻🇳</span>
-            <span id="currentLangText">VI</span>
-          </button>
-
           <!-- Install PWA Button -->
           <button class="btn btn-secondary" id="pwaInstallBtn" style="display: none;">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-            <span data-i18n="installApp">Cài Đặt App</span>
+            <span data-i18n="installApp">Cài đặt app</span>
+          </button>
+
+          <!-- AI Assistant Launcher -->
+          <button class="btn btn-soft" id="openAiDrawerBtn" title="Trò chuyện với trợ lý AI">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+            <span data-i18n="aiAssistant">Trợ Lý AI</span>
           </button>
 
           <!-- Tạo lịch trình: lối vào chính, to và rõ -->
@@ -235,16 +231,17 @@
             <span>Tạo lịch trình</span>
           </button>
 
-          <!-- AI Assistant Launcher -->
-          <button class="btn btn-accent" id="openAiDrawerBtn" title="Chat with AI Wellness Assistant">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-            <span data-i18n="aiAssistant">Trợ Lý AI</span>
-          </button>
-
+          <span class="header-divider" aria-hidden="true"></span>
           <!-- Notification Bell -->
           <button class="btn-icon" id="notifBellBtn" title="Notifications">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             <span class="badge-dot" id="notifBadge" style="display: none;"></span>
+          </button>
+
+          <!-- Language Toggle Button -->
+          <button class="lang-btn" id="langSwitchBtn" title="Đổi ngôn ngữ">
+            <span id="currentLangFlag">🇻🇳</span>
+            <span id="currentLangText">VI</span>
           </button>
 
           <!-- Dark/Light Theme Toggle -->
@@ -267,161 +264,82 @@
         <!-- VIEW 1: DASHBOARD -->
         <!-- ============================================== -->
         <section class="view-section active" id="view-dashboard">
-          <!-- Welcome Hero Section -->
-          <div class="welcome-hero">
+          <!-- Đầu trang: lời chào, ngày, các thao tác nhanh -->
+          <div class="today-head">
             <div>
-              <h2 class="welcome-greeting" id="welcomeGreeting">Chào buổi chiều! ☀️</h2>
-              <p class="welcome-sub" id="welcomeMotivational">"Sự cân bằng không phải tự nhiên có, mà do chính bạn tạo ra." <span data-i18n="todayIs">Hôm nay là</span> <strong id="currentDateDisplay">Đang tải...</strong></p>
+              <h2 class="welcome-greeting" id="welcomeGreeting">Chào bạn</h2>
+              <p class="today-date" id="currentDateDisplay">Đang tải…</p>
             </div>
-            <div class="hero-quick-cta">
-              <button type="button" class="btn btn-create" data-open-create>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                <span>Tạo lịch trình</span>
-              </button>
-              <button class="btn btn-secondary" id="btnQuickCheckin">
-                <span data-i18n="quickCheckinBtn">⚡ Điểm danh nhanh 30s</span>
-              </button>
-              <button class="btn btn-secondary" id="btnDashNewTask">
-                <span data-i18n="newTaskBtn">+ Thêm Công Việc</span>
-              </button>
-              <button class="btn btn-secondary" id="btnDashDisruption">⚠️ Báo gián đoạn</button>
+            <div class="today-actions">
+              <button class="btn btn-secondary" id="btnQuickCheckin"><span data-i18n="quickCheckinBtn">Điểm danh 30 giây</span></button>
+              <button class="btn btn-secondary" id="btnDashNewTask"><span data-i18n="newTaskBtn">Thêm công việc</span></button>
+              <button class="btn btn-secondary" id="btnDashDisruption"><span data-i18n="disruptionBtn">Báo gián đoạn</span></button>
             </div>
           </div>
 
-          <!-- Feature 1: Proactive Daily Check-in Banner -->
+          <!-- Nhắc điểm danh (ẩn khi hôm nay đã điểm danh) -->
           <div class="proactive-checkin-banner" id="proactiveBanner">
             <div class="proactive-text">
-              <span class="pulse-icon">🌿</span>
-              <div>
-                <h4 data-i18n="proactiveCheckinTitle">Khảo sát thân & tâm hôm nay</h4>
-                <p data-i18n="proactiveCheckinDesc">Đêm qua bạn ngủ ngon không? Hôm nay thể chất và tâm trạng của bạn thế nào?</p>
-              </div>
+              <h4 data-i18n="proactiveCheckinTitle">Hôm nay bạn thấy thế nào?</h4>
+              <p data-i18n="proactiveCheckinDesc">Ghi nhanh giấc ngủ, năng lượng và tâm trạng để AI điều chỉnh lịch cho vừa sức.</p>
             </div>
-            <div style="display: flex; gap: 8px;">
-              <button class="btn btn-primary" id="startRapidCheckinBtn" data-i18n="startQuickCheckin">Khảo sát nhanh 30s</button>
-              <button class="btn btn-secondary" id="dismissProactiveBtn" data-i18n="dismissLater">Để sau</button>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="startRapidCheckinBtn" data-i18n="startQuickCheckin">Điểm danh 30 giây</button>
+              <button class="btn btn-ghost" id="dismissProactiveBtn" data-i18n="dismissLater">Để sau</button>
             </div>
           </div>
 
-          <!-- NEW: Today's Well-being Composite Section -->
-          <div class="wellbeing-card" id="todayWellbeingCard">
-            <div style="display: flex; align-items: center; gap: 16px;">
-              <div class="wellbeing-score-circle" id="wellbeingCircleScore">
-                --<span>/100</span>
-              </div>
-              <div>
-                <h4 style="font-size: 1.05rem; font-weight: 800; color: var(--text-heading);" data-i18n="todayWellbeing">Chỉ Số Cân Bằng Thân - Tâm Hôm Nay</h4>
-                <p id="wellbeingStatusText" style="font-size: 0.88rem; color: var(--text-muted); margin-top: 4px;">Đang tính toán chỉ số dựa trên giấc ngủ, vận động và cảm xúc...</p>
-              </div>
-            </div>
-            <div style="display: flex; gap: 10px; font-size: 0.82rem; color: var(--text-muted);">
-              <div>💤 <span id="wellbeingSleepPill">--h ngủ</span></div>
-              <div>⚡ <span id="wellbeingEnergyPill">Năng lượng: --/5</span></div>
-              <div>🧘 <span id="wellbeingStressPill">Căng thẳng: --/5</span></div>
-            </div>
-          </div>
-
-          <!-- Cảnh báo tính khả thi & tiến độ mục tiêu -->
-          <div id="dashGoalAlerts"></div>
-
-          <!-- Smart Schedule Recommendation Card -->
-          <div class="card" style="margin-bottom: 24px; border-left: 4px solid var(--primary);" id="scheduleRecCard">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
-              <div>
-                <h4 style="font-size: 1.05rem; font-weight: 800; color: var(--text-heading); display: flex; align-items: center; gap: 8px;">
-                  <span>💡</span> <span data-i18n="scheduleRecTitle">Gợi Ý Cân Bằng Lịch Trình Thông Minh</span>
-                </h4>
-                <p id="scheduleRecSummary" style="font-size: 0.88rem; color: var(--text-muted); margin-top: 4px;">Đang phân tích thời gian biểu...</p>
-              </div>
-              <button class="btn btn-secondary" id="btnApplyScheduleRec" style="font-size: 0.8rem; padding: 6px 12px;" data-i18n="reviewAdvice">Xem Lời Khuyên</button>
-            </div>
-          </div>
-
-          <!-- Daily Overview Metrics -->
-          <div class="dashboard-grid" style="margin-bottom: 24px;">
-            <div class="col-3">
-              <div class="metric-card">
-                <div class="metric-icon-box blue">✓</div>
-                <div class="metric-info">
-                  <div class="label" data-i18n="completedTasks">Đã hoàn thành</div>
-                  <div class="value" id="dashCompletedTasks">0</div>
-                  <div class="subtext" id="dashCompletionRate">0% mục tiêu ngày</div>
-                </div>
-              </div>
+          <div class="today-grid">
+            <!-- Cột chính: việc hôm nay, rồi tiến độ mục tiêu -->
+            <div class="today-main">
+              <section class="card today-tasks" aria-labelledby="todayTasksTitle">
+                <header class="card-head">
+                  <div>
+                    <h3 class="card-title" id="todayTasksTitle" data-i18n="todaySchedule">Việc hôm nay</h3>
+                    <p class="card-sub"><strong id="dashCompletedTasks">0</strong>/<span id="dashTotalTasks">0</span> <span data-i18n="tasksDoneOf">việc đã xong</span></p>
+                  </div>
+                  <button class="btn btn-ghost" id="btnGoToPlanner" data-i18n="fullCalendar">Mở lịch</button>
+                </header>
+                <div class="progress" aria-hidden="true"><i id="dashProgressBar"></i></div>
+                <div id="dashTodayTasksList"></div>
+              </section>
+              <div id="dashGoalAlerts"></div>
             </div>
 
-            <div class="col-3">
-              <div class="metric-card">
-                <div class="metric-icon-box orange">⏳</div>
-                <div class="metric-info">
-                  <div class="label" data-i18n="remainingTasks">Còn lại hôm nay</div>
-                  <div class="value" id="dashRemainingTasks">0</div>
-                  <div class="subtext" id="dashRemainingSub">Công việc đang chờ</div>
+            <!-- Cột phụ: thân & tâm, gợi ý, nhắc nhẹ -->
+            <aside class="today-side">
+              <section class="card bodymind" id="todayWellbeingCard" aria-labelledby="bodymindTitle">
+                <h3 class="card-title" id="bodymindTitle" data-i18n="todayWellbeing">Thân & tâm hôm nay</h3>
+                <div class="bm-score">
+                  <div class="bm-ring" id="wellbeingRing" style="--score: 0">
+                    <span id="wellbeingCircleScore">--</span>
+                  </div>
+                  <p id="wellbeingStatusText">Đang tính…</p>
                 </div>
-              </div>
-            </div>
+                <dl class="bm-stats">
+                  <div class="bm-row body"><dt data-i18n="bmSleep">Giấc ngủ</dt><dd id="dashSleepDuration">--</dd><span class="bm-bar"><i id="bmSleepBar"></i></span></div>
+                  <div class="bm-row body"><dt data-i18n="bmEnergy">Năng lượng</dt><dd id="bmEnergy">--</dd><span class="bm-bar"><i id="bmEnergyBar"></i></span></div>
+                  <div class="bm-row mind"><dt data-i18n="bmStress">Căng thẳng</dt><dd id="bmStress">--</dd><span class="bm-bar"><i id="bmStressBar"></i></span></div>
+                  <div class="bm-row mind"><dt data-i18n="bmMood">Tâm trạng</dt><dd id="dashMoodValue">--</dd></div>
+                </dl>
+                <div class="bm-actions">
+                  <button class="btn btn-secondary body" id="btnDashPhysCheckin" data-i18n="physicalLog">Ghi thể chất</button>
+                  <button class="btn btn-secondary mind" id="btnDashMoodCheckin" data-i18n="moodLog">Ghi cảm xúc</button>
+                </div>
+              </section>
 
-            <div class="col-3">
-              <div class="metric-card">
-                <div class="metric-icon-box green">💤</div>
-                <div class="metric-info">
-                  <div class="label" data-i18n="sleepRecorded">Giấc ngủ ghi nhận</div>
-                  <div class="value" id="dashSleepDuration">--</div>
-                  <div class="subtext" id="dashSleepQuality">Chưa điểm danh</div>
-                </div>
-              </div>
-            </div>
+              <section class="card note-card" id="scheduleRecCard">
+                <h3 class="card-title small" data-i18n="scheduleRecTitle">Gợi ý cho lịch hôm nay</h3>
+                <p id="scheduleRecSummary">Đang xem lịch của bạn…</p>
+                <button class="link-btn" id="btnApplyScheduleRec" data-i18n="reviewAdvice">Xem chi tiết</button>
+              </section>
 
-            <div class="col-3">
-              <div class="metric-card">
-                <div class="metric-icon-box purple">✨</div>
-                <div class="metric-info">
-                  <div class="label" data-i18n="emotionalState">Trạng thái cảm xúc</div>
-                  <div class="value" id="dashMoodValue">Cân bằng</div>
-                  <div class="subtext" id="dashMoodSub">Ghi nhận gần nhất</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Main Dashboard Split: Today's Schedule & Health Overview -->
-          <div class="dashboard-grid">
-            <div class="col-8">
-              <div class="card">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-                  <h3 class="card-title" style="margin-bottom: 0;" data-i18n="todaySchedule">Lịch Trình & Công Việc Hôm Nay</h3>
-                  <button class="btn btn-secondary" id="btnGoToPlanner" style="font-size: 0.82rem; padding: 6px 12px;" data-i18n="fullCalendar">Xem Lịch Đầy Đủ →</button>
-                </div>
-                <div id="dashTodayTasksList">
-                  <!-- Injected via JS -->
-                </div>
-              </div>
-            </div>
-
-            <div class="col-4">
-              <!-- Health & Mood Quick Overview Card -->
-              <div class="card" style="margin-bottom: 20px;">
-                <h3 class="card-title" data-i18n="healthOverview">Tổng Quan Sức Khỏe Thể Chất</h3>
-                <div id="dashHealthOverviewContent" style="font-size: 0.9rem;">
-                  <!-- Injected via JS -->
-                </div>
-                <div style="display: flex; gap: 8px; margin-top: 16px;">
-                  <button class="btn btn-primary" id="btnDashPhysCheckin" style="flex: 1; font-size: 0.82rem;" data-i18n="physicalLog">Nhật Ký Thể Chất</button>
-                  <button class="btn btn-secondary" id="btnDashMoodCheckin" style="flex: 1; font-size: 0.82rem;" data-i18n="moodLog">Nhật Ký Cảm Xúc</button>
-                </div>
-              </div>
-
-              <!-- Quick Supportive Message Card -->
-              <div class="card">
-                <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--text-heading); margin-bottom: 8px;" data-i18n="mindfulThought">Góc Nhìn Chánh Niệm</h4>
-                <p id="dashSupportiveMsg" style="font-size: 0.86rem; color: var(--text-muted); line-height: 1.6;">
-                  "Hãy hít thở chậm lại. Sự cân bằng là làm đúng việc với tốc độ vừa vặn và bền bỉ."
-                </p>
-                <div style="margin-top: 14px; text-align: right;">
-                  <button class="btn btn-accent" id="btnDashWeeklyReport" style="font-size: 0.8rem; padding: 6px 12px;" data-i18n="viewWeeklyReport">Báo Cáo Tuần →</button>
-                </div>
-              </div>
-            </div>
+              <section class="card note-card quiet">
+                <h3 class="card-title small" data-i18n="mindfulThought">Nhắc nhẹ</h3>
+                <p id="dashSupportiveMsg">Làm đúng việc với nhịp vừa sức, đều đặn mỗi ngày, quan trọng hơn làm thật nhiều.</p>
+                <button class="link-btn" id="btnDashWeeklyReport" data-i18n="viewWeeklyReport">Xem báo cáo tuần</button>
+              </section>
+            </aside>
           </div>
         </section>
 
@@ -432,7 +350,7 @@
           <div class="card" style="margin-bottom: 20px;">
             <div class="calendar-controls">
               <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
-                <button class="btn btn-primary" id="btnOpenNewTaskModal" data-i18n="createTaskEvent">+ Tạo Công Việc / Sự Kiện</button>
+                <button class="btn btn-primary" id="btnOpenNewTaskModal" data-i18n="createTaskEvent">+ Tạo công việc / sự kiện</button>
                 <button class="btn btn-secondary" id="btnOpenDisruption" title="Khai báo sự cố, nghỉ học, việc phát sinh...">⚠️ Báo gián đoạn</button>
                 <div class="calendar-view-tabs">
                   <button class="view-tab-btn active" data-cal-view="month" data-i18n="month">Tháng</button>
@@ -479,7 +397,7 @@
 
           <!-- All Tasks Management List -->
           <div class="card">
-            <h3 class="card-title" data-i18n="navPlanner">Quản Lý Công Việc & Lịch Trình</h3>
+            <h3 class="card-title" data-i18n="navPlanner">Quản lý công việc & lịch trình</h3>
             <div id="allTasksList">
               <!-- Injected via JS -->
             </div>
@@ -573,7 +491,7 @@
           <div class="dashboard-grid">
             <div class="col-7">
               <div class="card">
-                <h3 class="card-title" data-i18n="physicalTitle">Khảo Sát Sức Khỏe Thể Chất Hằng Ngày</h3>
+                <h3 class="card-title" data-i18n="physicalTitle">Khảo sát sức khỏe thể chất hằng ngày</h3>
                 <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 20px;" data-i18n="physicalDesc">
                   Theo dõi năng lượng thể chất, giấc ngủ, tập luyện và dinh dưỡng. Bạn có thể bỏ qua các câu hỏi chưa muốn trả lời.
                 </p>
@@ -666,7 +584,7 @@
                     <textarea id="physNotes" class="form-control" placeholder="Ghi chú thêm về cảm giác cơ thể..."></textarea>
                   </div>
 
-                  <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="savePhysicalBtn">Lưu Khảo Sát Thể Chất</button>
+                  <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="savePhysicalBtn">Lưu khảo sát thể chất</button>
                 </form>
 
                 <!-- Medical Disclaimer Requirement -->
@@ -681,7 +599,7 @@
 
             <div class="col-5">
               <div class="card">
-                <h3 class="card-title" data-i18n="recentHealthHistory">Lịch Sử Thể Chất & Triệu Chứng</h3>
+                <h3 class="card-title" data-i18n="recentHealthHistory">Lịch sử thể chất & triệu chứng</h3>
                 <div id="physicalHistoryList">
                   <!-- Injected via JS -->
                 </div>
@@ -697,7 +615,7 @@
           <div class="dashboard-grid">
             <div class="col-7">
               <div class="card" style="margin-bottom: 20px;">
-                <h3 class="card-title" data-i18n="mentalTitle">Khảo Sát & Nhật Ký Sức Khỏe Tinh Thần</h3>
+                <h3 class="card-title" data-i18n="mentalTitle">Khảo sát & nhật ký sức khỏe tinh thần</h3>
                 <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 18px;" data-i18n="mentalDesc">
                   Không gian an toàn và riêng tư để lắng nghe cảm xúc bản thân. Mọi cảm xúc đều có giá trị.
                 </p>
@@ -807,11 +725,11 @@
 
                   <!-- NEW: Emotional Journal -->
                   <div class="form-group">
-                    <label style="font-weight: 800; color: var(--primary);" data-i18n="emotionalJournalTitle">📖 Nhật Ký Cảm Xúc (Emotional Journal)</label>
+                    <label style="font-weight: 800; color: var(--primary);" data-i18n="emotionalJournalTitle">📖 Nhật ký cảm xúc</label>
                     <textarea id="moodJournalEntry" class="form-control" style="min-height: 90px;" placeholder="Hãy viết ra những suy nghĩ, điều bạn biết ơn hoặc điều đang trăn trở hôm nay..."></textarea>
                   </div>
 
-                  <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="recordMoodBtn">Lưu Phản Chiếu Cảm Xúc</button>
+                  <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="recordMoodBtn">Lưu phản chiếu cảm xúc</button>
                 </form>
 
                 <!-- Psychological Disclaimer Requirement -->
@@ -826,7 +744,7 @@
             <div class="col-5">
               <!-- Supportive Message -->
               <div class="card" style="margin-bottom: 20px;">
-                <h3 class="card-title" data-i18n="supportiveThoughtTitle">Thông Điệp Chữa Lành Dành Cho Bạn</h3>
+                <h3 class="card-title" data-i18n="supportiveThoughtTitle">Thông điệp chữa lành dành cho bạn</h3>
                 <div id="dynamicSupportBox" style="font-size: 0.95rem; line-height: 1.6; color: var(--text-heading); background: var(--primary-light); padding: 18px; border-radius: var(--radius-md);">
                   "Hãy cho phép bản thân nghỉ ngơi. Sự cân bằng và an yên nội tại quan trọng hơn mọi sự hối hả."
                 </div>
@@ -834,7 +752,7 @@
 
               <!-- NEW: Mood Calendar Mini Grid -->
               <div class="card" style="margin-bottom: 20px;">
-                <h3 class="card-title" data-i18n="moodCalendarTitle">Lịch Theo Dõi Cảm Xúc</h3>
+                <h3 class="card-title" data-i18n="moodCalendarTitle">Lịch theo dõi cảm xúc</h3>
                 <div id="moodCalendarContainer">
                   <!-- Injected via JS -->
                 </div>
@@ -842,7 +760,7 @@
 
               <!-- Emotional Journal & Reflection History -->
               <div class="card">
-                <h3 class="card-title" data-i18n="weeklyEmotionalSummary">Lịch Sử Cảm Xúc & Nhật Ký</h3>
+                <h3 class="card-title" data-i18n="weeklyEmotionalSummary">Lịch sử cảm xúc & nhật ký</h3>
                 <div id="moodHistoryList">
                   <!-- Injected via JS -->
                 </div>
@@ -858,7 +776,7 @@
           <div class="card" style="margin-bottom: 20px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
               <div>
-                <h3 class="card-title" style="margin-bottom: 4px;" data-i18n="healthTimeline">Dòng Thời Gian Sức Khỏe Cá Nhân</h3>
+                <h3 class="card-title" style="margin-bottom: 4px;" data-i18n="healthTimeline">Dòng thời gian sức khỏe cá nhân</h3>
                 <p style="font-size: 0.85rem; color: var(--text-muted);" data-i18n="timelineDesc">
                   Nhìn lại những ngày tràn đầy năng lượng, ngày vượt qua áp lực và những thói quen tích cực.
                 </p>
@@ -887,7 +805,7 @@
               <input type="date" id="statsStartDate" class="form-control" style="width: 160px; padding: 6px 10px;" />
               <span style="font-weight: 700; font-size: 0.9rem;" data-i18n="filterTo">Đến ngày:</span>
               <input type="date" id="statsEndDate" class="form-control" style="width: 160px; padding: 6px 10px;" />
-              <button class="btn btn-primary" id="btnApplyStatsFilter" style="padding: 6px 16px;" data-i18n="applyFilter">Lọc Dữ Liệu</button>
+              <button class="btn btn-primary" id="btnApplyStatsFilter" style="padding: 6px 16px;" data-i18n="applyFilter">Lọc dữ liệu</button>
               <button class="btn btn-secondary" id="btnResetStatsFilter" style="padding: 6px 12px;">7 ngày gần nhất</button>
             </div>
           </div>
@@ -895,18 +813,18 @@
           <!-- Weekly Report Showcase -->
           <div class="welcome-hero" style="margin-bottom: 24px; background: linear-gradient(135deg, #EEF4FD 0%, #F0F9F4 100%);">
             <div>
-              <h3 style="font-size: 1.3rem; font-weight: 800; color: var(--text-heading); margin-bottom: 6px;" data-i18n="weeklyReportTitle">Báo Cáo Tự Động Định Kỳ 📊</h3>
+              <h3 style="font-size: 1.3rem; font-weight: 800; color: var(--text-heading); margin-bottom: 6px;" data-i18n="weeklyReportTitle">Báo cáo tự động định kỳ 📊</h3>
               <p id="weeklyReportSummaryText" style="font-size: 0.9rem; color: var(--text-muted); line-height: 1.6;">
                 Đang tổng hợp báo cáo tuần của bạn...
               </p>
             </div>
-            <button class="btn btn-primary" id="btnRefreshWeeklyReport" data-i18n="regenerateReport">Làm Mới Báo Cáo</button>
+            <button class="btn btn-primary" id="btnRefreshWeeklyReport" data-i18n="regenerateReport">Làm mới báo cáo</button>
           </div>
 
           <div class="dashboard-grid" style="margin-bottom: 24px;">
             <div class="col-6">
               <div class="card">
-                <h3 class="card-title" data-i18n="productivityByCategory">Năng Suất Theo Danh Mục</h3>
+                <h3 class="card-title" data-i18n="productivityByCategory">Năng suất theo danh mục</h3>
                 <div style="height: 260px; position: relative;">
                   <canvas id="categoryChart"></canvas>
                 </div>
@@ -915,7 +833,7 @@
 
             <div class="col-6">
               <div class="card">
-                <h3 class="card-title" data-i18n="weeklyMoodDistribution">Phân Bố Cảm Xúc</h3>
+                <h3 class="card-title" data-i18n="weeklyMoodDistribution">Phân bố cảm xúc</h3>
                 <div style="height: 260px; position: relative;">
                   <canvas id="moodChart"></canvas>
                 </div>
@@ -924,7 +842,7 @@
 
             <div class="col-6">
               <div class="card">
-                <h3 class="card-title" data-i18n="sleepDurationTrends">Xu Hướng Giấc Ngủ (Giờ)</h3>
+                <h3 class="card-title" data-i18n="sleepDurationTrends">Xu hướng giấc ngủ (giờ)</h3>
                 <div style="height: 260px; position: relative;">
                   <canvas id="sleepChart"></canvas>
                 </div>
@@ -933,7 +851,7 @@
 
             <div class="col-6">
               <div class="card">
-                <h3 class="card-title" data-i18n="stressMotivationTrends">Chỉ Số Căng Thẳng & Động Lực</h3>
+                <h3 class="card-title" data-i18n="stressMotivationTrends">Chỉ số căng thẳng & động lực</h3>
                 <div style="height: 260px; position: relative;">
                   <canvas id="stressChart"></canvas>
                 </div>
@@ -950,7 +868,7 @@
             <div class="col-6">
               <!-- Edit Profile -->
               <div class="card" style="margin-bottom: 24px;">
-                <h3 class="card-title" data-i18n="profileMgmt">Quản Lý Thông Tin Cá Nhân</h3>
+                <h3 class="card-title" data-i18n="profileMgmt">Quản lý thông tin cá nhân</h3>
                 <form id="profileForm">
                   <div class="form-group">
                     <label data-i18n="fullName">Họ và tên</label>
@@ -979,7 +897,7 @@
                     <label data-i18n="goals">Mục tiêu sức khỏe cá nhân</label>
                     <textarea id="profGoals" class="form-control" placeholder="Mô tả mục tiêu của bạn..."></textarea>
                   </div>
-                  <button type="submit" class="btn btn-primary" data-i18n="updateProfile">Cập Nhật Hồ Sơ</button>
+                  <button type="submit" class="btn btn-primary" data-i18n="updateProfile">Cập nhật hồ sơ</button>
                 </form>
               </div>
 
@@ -1030,7 +948,7 @@
 
               <!-- Change Password -->
               <div class="card">
-                <h3 class="card-title" data-i18n="changePassword">Đổi Mật Khẩu</h3>
+                <h3 class="card-title" data-i18n="changePassword">Đổi mật khẩu</h3>
                 <form id="changePasswordForm">
                   <div class="form-group">
                     <label data-i18n="currentPassword">Mật khẩu hiện tại</label>
@@ -1040,7 +958,7 @@
                     <label data-i18n="newPassword">Mật khẩu mới</label>
                     <input type="password" id="newPassword" class="form-control" minlength="6" required />
                   </div>
-                  <button type="submit" class="btn btn-secondary" data-i18n="updatePasswordBtn">Lưu Mật Khẩu</button>
+                  <button type="submit" class="btn btn-secondary" data-i18n="updatePasswordBtn">Lưu mật khẩu</button>
                 </form>
               </div>
             </div>
@@ -1048,7 +966,7 @@
             <div class="col-6">
               <!-- Notification Preferences -->
               <div class="card" style="margin-bottom: 24px;">
-                <h3 class="card-title" data-i18n="remindersSettings">Tùy Chọn Thông Báo & Nhắc Thói Quen</h3>
+                <h3 class="card-title" data-i18n="remindersSettings">Tùy chọn thông báo & nhắc thói quen</h3>
                 <form id="settingsForm">
                   <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px;">
                     <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.9rem;">
@@ -1105,33 +1023,33 @@
                   </div>
 
                   <div class="form-group">
-                    <label data-i18n="languagePreference">Ngôn Ngữ Ứng Dụng</label>
+                    <label data-i18n="languagePreference">Ngôn ngữ ứng dụng</label>
                     <select id="setLanguage" class="form-control">
                       <option value="vi" data-i18n="langVietnamese">Tiếng Việt (Mặc định)</option>
                       <option value="en" data-i18n="langEnglish">English</option>
                     </select>
                   </div>
 
-                  <button type="submit" class="btn btn-primary" data-i18n="saveSettingsBtn">Lưu Tùy Chọn</button>
+                  <button type="submit" class="btn btn-primary" data-i18n="saveSettingsBtn">Lưu tùy chọn</button>
                 </form>
               </div>
 
               <!-- Data Privacy, Export & Danger Zone -->
               <div class="card">
-                <h3 class="card-title" data-i18n="privacyHeader">Bảo Mật Dữ Liệu & Quyền Riêng Tư</h3>
+                <h3 class="card-title" data-i18n="privacyHeader">Bảo mật dữ liệu & quyền riêng tư</h3>
                 <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.6; margin-bottom: 16px;" data-i18n="privacyDesc">
                   Dữ liệu thể chất và cảm xúc thuộc toàn quyền sở hữu của bạn. LifeCare cam kết không thương mại hóa dữ liệu cá nhân.
                 </p>
                 <div style="display: flex; flex-direction: column; gap: 12px;">
                   <button class="btn btn-secondary" id="btnExportData">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    <span data-i18n="exportJson">Xuất Toàn Bộ Dữ Liệu (JSON)</span>
+                    <span data-i18n="exportJson">Xuất toàn bộ dữ liệu (JSON)</span>
                   </button>
                   <button class="btn btn-secondary" id="btnClearHealthHistory" style="color: #DC2626;">
-                    <span data-i18n="clearHistory">Xóa Toàn Bộ Lịch Sử Sức Khỏe & Tâm Trạng</span>
+                    <span data-i18n="clearHistory">Xóa toàn bộ lịch sử sức khỏe & tâm trạng</span>
                   </button>
                   <button class="btn btn-secondary" id="btnDeleteAccount" style="color: #991B1B;">
-                    <span data-i18n="deleteAccount">Xóa Vĩnh Viễn Tài Khoản</span>
+                    <span data-i18n="deleteAccount">Xóa vĩnh viễn tài khoản</span>
                   </button>
                 </div>
               </div>
@@ -1146,7 +1064,7 @@
   <div class="modal-overlay" id="taskModal">
     <div class="modal-content">
       <div class="modal-header">
-        <h3 id="taskModalTitle" data-i18n="createTaskEvent">Tạo Công Việc hoặc Sự Kiện</h3>
+        <h3 id="taskModalTitle" data-i18n="createTaskEvent">Tạo công việc hoặc sự kiện</h3>
         <button class="modal-close" id="taskModalClose">✕</button>
       </div>
       <form id="taskForm">
@@ -1224,7 +1142,7 @@
           </div>
         </div>
         <div style="display: flex; gap: 10px; margin-top: 10px;">
-          <button type="submit" class="btn btn-primary" style="flex: 1;" data-i18n="saveTask">Lưu Công Việc</button>
+          <button type="submit" class="btn btn-primary" style="flex: 1;" data-i18n="saveTask">Lưu công việc</button>
           <button type="button" class="btn btn-secondary" id="taskModalCancel" data-i18n="cancel">Hủy</button>
         </div>
       </form>
@@ -1287,7 +1205,7 @@
           </div>
         </div>
         <label class="inline-check" style="margin-bottom: 14px;"><input type="checkbox" id="rapidAiAdjust" checked /> Để AI điều chỉnh nhẹ lịch hôm nay theo trạng thái này</label>
-        <button type="submit" class="btn btn-primary" style="width: 100%;">Hoàn Thành Trong 30 Giây</button>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Hoàn thành trong 30 giây</button>
       </form>
     </div>
   </div>
@@ -1296,7 +1214,7 @@
   <div class="ai-chat-drawer" id="aiChatDrawer">
     <div class="ai-header">
       <h4>
-        <span>✨</span> <span data-i18n="aiModalTitle">Trợ Lý Sức Khỏe LifeCare AI</span>
+        <span>✨</span> <span data-i18n="aiModalTitle">Trợ lý sức khỏe LifeCare AI</span>
       </h4>
       <button class="btn-icon" id="closeAiDrawerBtn" style="background: transparent; border: none; color: #fff;">✕</button>
     </div>
@@ -1497,7 +1415,7 @@
   <div class="modal-overlay" id="notifModal">
     <div class="modal-content notif-modal-content" style="max-width: 480px;">
       <div class="modal-header">
-        <h3 data-i18n="remindersSettings">🔔 Lời Nhắc Thói Quen & Lịch Trình</h3>
+        <h3 data-i18n="remindersSettings">🔔 Lời nhắc thói quen & lịch trình</h3>
         <button class="modal-close" id="notifModalClose">✕</button>
       </div>
       <!-- Chọn công việc hôm nay cần nhắc + âm thanh -->
@@ -1521,11 +1439,11 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261129c"></script>
-  <script src="/js/i18n-auto.js?v=20261129c"></script>
-  <script src="/js/app.js?v=20261129c"></script>
-  <script src="/js/planning-ui.js?v=20261129c"></script>
-  <script src="/js/chat-forms.js?v=20261129c"></script>
-  <script src="/js/create-studio.js?v=20261129c"></script>
+  <script src="/js/i18n.js?v=20261129k"></script>
+  <script src="/js/i18n-auto.js?v=20261129k"></script>
+  <script src="/js/app.js?v=20261129k"></script>
+  <script src="/js/planning-ui.js?v=20261129k"></script>
+  <script src="/js/chat-forms.js?v=20261129k"></script>
+  <script src="/js/create-studio.js?v=20261129k"></script>
 </body>
 </html>

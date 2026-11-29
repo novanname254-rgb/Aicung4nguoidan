@@ -1088,8 +1088,8 @@ async function loadGoalAlerts() {
     box.innerHTML = `
       <div class="card goal-alert-card ${alerts.length ? 'has-alert' : ''}">
         <div class="section-head">
-          <h4>🎯 ${L('Tiến độ mục tiêu', 'Goal progress')}</h4>
-          <button type="button" class="btn btn-secondary small" id="dashOpenGoals">${L('Xem chi tiết →', 'Details →')}</button>
+          <h4>${L('Tiến độ mục tiêu', 'Goal progress')}</h4>
+          <button type="button" class="btn btn-ghost small" id="dashOpenGoals">${L('Xem chi tiết', 'Details')}</button>
         </div>
         ${active.slice(0, 3).map(g => `
           <div class="mini-goal">

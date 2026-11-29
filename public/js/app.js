@@ -27,7 +27,7 @@ const AppState = {
 // Múi giờ của trình duyệt, gửi kèm mọi request để server tính "hôm nay" đúng.
 const USER_TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Ho_Chi_Minh';
 const L = (vi, en) => (AppState.language === 'vi' ? vi : en);
-const PRIORITY_LABEL_VI = { high: 'CAO', medium: 'VỪA', low: 'THẤP' };
+const PRIORITY_LABEL_VI = { high: 'cao', medium: 'vừa', low: 'thấp' };
 const RECURRING_VI = { daily: 'Hằng ngày', weekly: 'Hằng tuần', monthly: 'Hằng tháng' };
 if (typeof window.tr !== 'function') window.tr = s => s;
 
@@ -47,7 +47,7 @@ function applyLanguage(lang) {
   AppState.language = lang;
   localStorage.setItem('lifecare_lang', lang);
   document.documentElement.lang = lang;
-  document.title = lang === 'vi' ? 'LifeCare – Cuộc Sống & Sự Cân Bằng' : 'LifeCare – Your Life, Your Balance';
+  document.title = lang === 'vi' ? 'LifeCare – Sống cân bằng mỗi ngày' : 'LifeCare – Your Life, Your Balance';
 
   // Update header indicator
   const flagEl = document.getElementById('currentLangFlag');
@@ -535,57 +535,27 @@ async function loadDashboard() {
     const data = await apiRequest(`/api/dashboard?date=${todayStr}`);
     const dash = data.data;
 
-    // Greeting by time of day
+    // Lời chào theo buổi
     const hour = new Date().getHours();
-    let timeGreeting = t('greetingMorning');
-    let emoji = '🌅';
-    if (hour >= 12 && hour < 17) {
-      timeGreeting = t('greetingAfternoon');
-      emoji = '☀️';
-    } else if (hour >= 17) {
-      timeGreeting = t('greetingEvening');
-      emoji = '🌙';
-    }
+    const timeGreeting = hour < 12 ? t('greetingMorning') : hour < 17 ? t('greetingAfternoon') : t('greetingEvening');
+    const nameParts = String(dash.user.full_name || '').trim().split(/\s+/).filter(Boolean);
+    // Tên gọi: tiếng Việt lấy từ cuối ("Nguyễn Phúc Hoàng" → Hoàng), tiếng Anh lấy từ đầu
+    const firstName = nameParts.length ? tr(L(nameParts[nameParts.length - 1], nameParts[0])) : '';
+    document.getElementById('welcomeGreeting').innerText = firstName ? `${timeGreeting}, ${firstName}` : timeGreeting;
+    const dateText = new Date().toLocaleDateString(AppState.language === 'vi' ? 'vi-VN' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    document.getElementById('currentDateDisplay').innerText = dateText.charAt(0).toUpperCase() + dateText.slice(1);
 
-    const firstName = dash.user.full_name ? tr(dash.user.full_name.split(' ')[0]) : '';
-    document.getElementById('welcomeGreeting').innerText = `${timeGreeting}, ${firstName}! ${emoji}`;
-
-    // Fixed Date formatting
-    const dateOptions = { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' };
-    document.getElementById('currentDateDisplay').innerText = new Date().toLocaleDateString(AppState.language === 'vi' ? 'vi-VN' : 'en-US', dateOptions);
-
-    // Metrics
+    // Việc hôm nay: x/y đã xong + thanh tiến độ
+    const total = dash.taskStats.completed + dash.taskStats.remaining;
     document.getElementById('dashCompletedTasks').innerText = dash.taskStats.completed;
-    document.getElementById('dashRemainingTasks').innerText = dash.taskStats.remaining;
-    document.getElementById('dashCompletionRate').innerText = `${dash.taskStats.completionRate}% ` + (AppState.language === 'vi' ? 'mục tiêu ngày' : 'of daily plan');
-    document.getElementById('dashRemainingSub').innerText = `${dash.taskStats.remaining} ` + (AppState.language === 'vi' ? 'công việc đang chờ' : 'tasks pending');
+    document.getElementById('dashTotalTasks').innerText = total;
+    document.getElementById('dashProgressBar').style.width = `${total ? Math.round((dash.taskStats.completed / total) * 100) : 0}%`;
 
-    // Sleep Metric
-    if (dash.healthStatus.latestPhysical && dash.healthStatus.latestPhysical.sleep_duration) {
-      document.getElementById('dashSleepDuration').innerText = `${dash.healthStatus.latestPhysical.sleep_duration}h`;
-      document.getElementById('dashSleepQuality').innerText = `${t('sleepQuality').replace(/^\d+\.\s*/, '')}: ${tr(dash.healthStatus.latestPhysical.sleep_quality || 'Good')}`;
-    } else {
-      document.getElementById('dashSleepDuration').innerText = '--';
-      document.getElementById('dashSleepQuality').innerText = t('pendingCheckin');
-    }
-
-    // Mood Metric
-    if (dash.emotionalStatus.latestMood) {
-      document.getElementById('dashMoodValue').innerText = `${dash.emotionalStatus.latestMood.emoji || '✨'} ${tr(dash.emotionalStatus.latestMood.mood)}`;
-      document.getElementById('dashMoodSub').innerText = AppState.language === 'vi' ? 'Ghi nhận hôm nay' : 'Logged today';
-    } else {
-      document.getElementById('dashMoodValue').innerText = t('pendingCheckin');
-      document.getElementById('dashMoodSub').innerText = AppState.language === 'vi' ? 'Chưa phản chiếu' : 'Pending reflection';
-    }
-
-    // Compute Today's Well-being Score
-    calculateTodayWellbeing(dash);
+    // Thân & tâm hôm nay
+    renderBodyMind(dash);
 
     // Render today's schedule
     renderDashboardTasks(dash.todayTasks);
-
-    // Health overview
-    renderDashboardHealthOverview(dash.healthStatus.latestPhysical, dash.emotionalStatus.latestMood);
 
     // Proactive check-in banner status
     if (dash.healthStatus.todayCheckinCompleted) {
@@ -603,42 +573,54 @@ async function loadDashboard() {
   }
 }
 
-// Calculate composite well-being score
-function calculateTodayWellbeing(dash) {
-  let score = 50; // Base score
+/**
+ * Thẻ "Thân & tâm hôm nay": điểm cân bằng (vòng tròn) và 4 chỉ số.
+ * Thân (giấc ngủ, năng lượng) màu xanh lá, tâm (căng thẳng, tâm trạng) màu tím.
+ */
+function renderBodyMind(dash) {
   const h = dash.healthStatus.latestPhysical;
   const m = dash.emotionalStatus.latestMood;
+  const setBar = (id, pct) => { document.getElementById(id).style.width = `${Math.max(0, Math.min(100, pct))}%`; };
+  let score = 50;
 
   if (h && h.sleep_duration) {
-    if (h.sleep_duration >= 7 && h.sleep_duration <= 9) score += 20;
-    else if (h.sleep_duration >= 6) score += 10;
-    document.getElementById('wellbeingSleepPill').innerText = `${h.sleep_duration}h ${AppState.language === 'vi' ? 'ngủ' : 'sleep'}`;
+    const hrs = Number(h.sleep_duration);
+    if (hrs >= 7 && hrs <= 9) score += 20; else if (hrs >= 6) score += 10;
+    document.getElementById('dashSleepDuration').innerText = `${hrs} ${L('giờ', 'h')}`;
+    setBar('bmSleepBar', (hrs / 8) * 100);
   } else {
-    document.getElementById('wellbeingSleepPill').innerText = `--h ${AppState.language === 'vi' ? 'ngủ' : 'sleep'}`;
+    document.getElementById('dashSleepDuration').innerText = t('pendingCheckin');
+    setBar('bmSleepBar', 0);
   }
 
   if (h && h.energy_level) {
-    score += (h.energy_level * 3);
-    document.getElementById('wellbeingEnergyPill').innerText = `${AppState.language === 'vi' ? 'Năng lượng' : 'Energy'}: ${h.energy_level}/5`;
+    score += h.energy_level * 3;
+    document.getElementById('bmEnergy').innerText = `${h.energy_level}/5`;
+    setBar('bmEnergyBar', h.energy_level * 20);
+  } else {
+    document.getElementById('bmEnergy').innerText = t('pendingCheckin');
+    setBar('bmEnergyBar', 0);
   }
 
   if (m && m.stress_level) {
-    score -= (m.stress_level * 3);
-    document.getElementById('wellbeingStressPill').innerText = `${AppState.language === 'vi' ? 'Căng thẳng' : 'Stress'}: ${m.stress_level}/5`;
-  }
-
-  if (dash.taskStats && dash.taskStats.completionRate > 0) {
-    score += Math.round(dash.taskStats.completionRate * 0.15);
-  }
-
-  score = Math.max(20, Math.min(100, Math.round(score)));
-  document.getElementById('wellbeingCircleScore').innerHTML = `${score}<span>/100</span>`;
-
-  if (score >= 75) {
-    document.getElementById('wellbeingStatusText').innerText = t('wellbeingBalanced');
+    score -= m.stress_level * 3;
+    document.getElementById('bmStress').innerText = `${m.stress_level}/5`;
+    setBar('bmStressBar', m.stress_level * 20);
   } else {
-    document.getElementById('wellbeingStatusText').innerText = t('wellbeingNeedRest');
+    document.getElementById('bmStress').innerText = t('pendingCheckin');
+    setBar('bmStressBar', 0);
   }
+
+  document.getElementById('dashMoodValue').innerText = m ? `${m.emoji || ''} ${tr(m.mood)}`.trim() : t('pendingCheckin');
+
+  if (dash.taskStats && dash.taskStats.completionRate > 0) score += Math.round(dash.taskStats.completionRate * 0.15);
+  score = Math.max(20, Math.min(100, Math.round(score)));
+  const hasData = !!(h || m);
+  document.getElementById('wellbeingCircleScore').innerText = hasData ? score : '--';
+  document.getElementById('wellbeingRing').style.setProperty('--score', hasData ? score : 0);
+  document.getElementById('wellbeingStatusText').innerText = !hasData
+    ? L('Điểm danh để xem chỉ số hôm nay.', 'Check in to see today’s score.')
+    : score >= 75 ? t('wellbeingBalanced') : t('wellbeingNeedRest');
 }
 
 function renderDashboardTasks(tasks) {
@@ -667,47 +649,13 @@ function renderDashboardTasks(tasks) {
           </div>
           <div class="task-meta">
             <span class="badge badge-${task.category.toLowerCase()}">${tr(task.category)}</span>
-            <span class="priority-${task.priority}">${t('priorityLabel')}: ${L(PRIORITY_LABEL_VI[task.priority] || task.priority, task.priority.toUpperCase())}</span>
+            <span class="priority-${task.priority}">${t('priorityLabel')}: ${L(PRIORITY_LABEL_VI[task.priority] || task.priority, task.priority)}</span>
             ${task.start_time ? `<span>🕒 ${task.start_time} ${task.end_time ? '– ' + task.end_time : ''}</span>` : ''}
           </div>
         </div>
       </div>
     `;
   }).join('');
-}
-
-function renderDashboardHealthOverview(health, mood) {
-  const container = document.getElementById('dashHealthOverviewContent');
-  if (!health && !mood) {
-    container.innerHTML = `<p style="color: var(--text-muted); font-size: 0.86rem;">${AppState.language === 'vi' ? 'Chưa có ghi nhận hôm nay. Điểm danh giúp nhận biết thói quen sớm!' : 'No logs yet today. Logging builds self-awareness!'}</p>`;
-    return;
-  }
-
-  let html = `<div style="display: flex; flex-direction: column; gap: 10px;">`;
-  if (health) {
-    html += `
-      <div style="background: var(--bg-main); padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--border-color);">
-        <div style="font-weight: 700; color: var(--text-heading); font-size: 0.88rem;">${t('healthOverview')}</div>
-        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
-          ${tr(health.physical_condition || 'Good')} • ${health.sleep_duration || '--'}h • ${health.water_ml ? health.water_ml + ' ml' : '-- ml'}
-        </div>
-        ${health.exercise_type ? `<div style="font-size: 0.76rem; color: var(--primary); margin-top: 2px;">🏃 ${health.exercise_type} (${health.exercise_duration || 0}m)</div>` : ''}
-      </div>
-    `;
-  }
-  if (mood) {
-    html += `
-      <div style="background: var(--bg-main); padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--border-color);">
-        <div style="font-weight: 700; color: var(--text-heading); font-size: 0.88rem;">${t('navMental')}</div>
-        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
-          ${mood.emoji || ''} ${tr(mood.mood)} • ${AppState.language === 'vi' ? 'Căng thẳng' : 'Stress'}: ${mood.stress_level || 2}/5
-        </div>
-        ${mood.journal_entry ? `<div style="font-size: 0.76rem; font-style: italic; color: var(--text-main); margin-top: 4px;">"${escapeHTML(mood.journal_entry.substring(0, 60))}..."</div>` : ''}
-      </div>
-    `;
-  }
-  html += `</div>`;
-  container.innerHTML = html;
 }
 
 // Schedule recommendations
@@ -718,8 +666,14 @@ async function loadScheduleRecommendations() {
     if (res.recommendations && res.recommendations.length > 0) {
       summaryEl.innerText = res.recommendations[0];
     }
-    document.getElementById('btnApplyScheduleRec').onclick = () => {
-      alert(`${t('scheduleRecTitle')}:\n\n${res.summary}\n\n${res.recommendations.map(r => '• ' + r).join('\n')}`);
+    const btn = document.getElementById('btnApplyScheduleRec');
+    const more = (res.recommendations || []).slice(1);
+    btn.hidden = !more.length;
+    btn.onclick = () => {
+      const list = document.createElement('ul');
+      list.className = 'note-list';
+      more.forEach(r => { const li = document.createElement('li'); li.textContent = r; list.appendChild(li); });
+      btn.replaceWith(list);
     };
   } catch (e) {}
 }
@@ -883,7 +837,7 @@ function openTaskModal(task = null, defaultDate = null, defaultStart = '', defau
   document.getElementById('taskRecurring').value = task ? (task.recurring || 'none') : 'none';
   document.getElementById('taskReminderTime').value = task ? (task.reminder_time || '') : '';
 
-  title.innerText = task ? (AppState.language === 'vi' ? 'Sửa Công Việc' : 'Edit Task') : t('createTaskEvent');
+  title.innerText = task ? (AppState.language === 'vi' ? 'Sửa công việc' : 'Edit task') : t('createTaskEvent');
   modal.classList.add('active');
 }
 
@@ -959,7 +913,7 @@ function filterAndRenderTaskList() {
             <span>📅 ${tItem.date}</span>
             ${tItem.start_time ? `<span>🕒 ${tItem.start_time} ${tItem.end_time ? '– ' + tItem.end_time : ''}</span>` : ''}
             <span class="badge badge-${tItem.category.toLowerCase()}">${tr(tItem.category)}</span>
-            <span class="priority-${tItem.priority}">${t('priorityLabel')}: ${L(PRIORITY_LABEL_VI[tItem.priority] || tItem.priority, tItem.priority.toUpperCase())}</span>
+            <span class="priority-${tItem.priority}">${t('priorityLabel')}: ${L(PRIORITY_LABEL_VI[tItem.priority] || tItem.priority, tItem.priority)}</span>
             ${tItem.reminder_time ? `<span>⏰ ${L('Nhắc', 'Reminder')}: ${tItem.reminder_time}</span>` : ''}
           </div>
         </div>
@@ -1048,14 +1002,16 @@ async function loadPhysicalHealth() {
     }
 
     container.innerHTML = records.map(r => `
-      <div style="background: var(--bg-main); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; margin-bottom: 12px;">
-        <div style="display: flex; justify-content: space-between; font-weight: 700; color: var(--text-heading); font-size: 0.88rem;">
-          <span>📅 ${r.checkin_date}</span>
-          <span style="color: var(--primary);">${tr(r.physical_condition || 'Good')}</span>
+      <div class="history-item">
+        <div class="history-head">
+          <span>${typeof fmtDMY === 'function' ? fmtDMY(r.checkin_date) : r.checkin_date}</span>
+          <span class="history-tag body">${tr(r.physical_condition || 'Good')}</span>
         </div>
-        <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 6px;">
-          💤 ${t('sleepHours')}: <strong>${r.sleep_duration ? r.sleep_duration + 'h' : '--'}</strong> (${tr(r.sleep_quality || 'Good')}) • 💧 ${L('Nước', 'Water')}: <strong>${r.water_ml ? r.water_ml + ' ml' : '--'}</strong> • ⚡ ${L('Năng lượng', 'Energy')}: <strong>${r.energy_level || '--'}/5</strong>
-        </div>
+        <dl class="history-stats">
+          <div><dt>${L('Ngủ', 'Sleep')}</dt><dd>${r.sleep_duration ? r.sleep_duration + L(' giờ', 'h') : '--'} <small>${tr(r.sleep_quality || 'Good')}</small></dd></div>
+          <div><dt>${L('Nước', 'Water')}</dt><dd>${r.water_ml ? r.water_ml + ' ml' : '--'}</dd></div>
+          <div><dt>${L('Năng lượng', 'Energy')}</dt><dd>${r.energy_level || '--'}/5</dd></div>
+        </dl>
         ${r.exercise_type ? `<div style="font-size: 0.8rem; color: var(--text-heading); margin-top: 4px;">🏃 ${L('Vận động', 'Activity')}: <strong>${escapeHTML(r.exercise_type)}</strong> (${r.exercise_duration || 0} ${L('phút', 'min')})</div>` : ''}
         ${r.meals_summary ? `<div style="font-size: 0.8rem; color: var(--text-heading); margin-top: 4px;">🥗 ${L('Dự kiến bữa ăn', 'Planned meals')}: ${escapeHTML(r.meals_summary)}</div>` : ''}
         ${r.discomfort ? `<div style="font-size: 0.78rem; color: #DC2626; margin-top: 4px;">⚠️ ${L('Triệu chứng', 'Symptoms')}: ${escapeHTML(tr(r.discomfort))}</div>` : ''}
@@ -1137,16 +1093,17 @@ async function loadMentalHealth() {
     }
 
     container.innerHTML = records.map(m => `
-      <div class="journal-entry-card">
-        <div class="journal-date">
-          <span>📅 ${m.checkin_date}</span>
-          <span>${m.emoji || '✨'} ${tr(m.mood)}</span>
+      <div class="history-item">
+        <div class="history-head">
+          <span>${(typeof fmtDMY === 'function' ? fmtDMY(m.checkin_date) : m.checkin_date)}</span>
+          <span class="history-tag mind">${m.emoji || ''} ${tr(m.mood)}</span>
         </div>
-        <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 6px;">
-          ${L('Căng thẳng', 'Stress')}: <strong>${m.stress_level || '--'}/5</strong> • ${L('Động lực', 'Motivation')}: <strong>${m.motivation_level || '--'}/5</strong> • ${L('Kết nối', 'Connection')}: <strong>${m.connected_score || '--'}/5</strong>
-        </div>
-        ${m.journal_entry ? `<div class="journal-content">📖 "${escapeHTML(m.journal_entry)}"</div>` : ''}
-        ${m.emotional_notes && !m.journal_entry ? `<div class="journal-content" style="font-style: italic;">"${escapeHTML(m.emotional_notes)}"</div>` : ''}
+        <dl class="history-stats">
+          <div><dt>${L('Căng thẳng', 'Stress')}</dt><dd>${m.stress_level || '--'}/5</dd></div>
+          <div><dt>${L('Động lực', 'Motivation')}</dt><dd>${m.motivation_level || '--'}/5</dd></div>
+          <div><dt>${L('Kết nối', 'Connection')}</dt><dd>${m.connected_score || '--'}/5</dd></div>
+        </dl>
+        ${m.journal_entry || m.emotional_notes ? `<blockquote class="history-quote">${escapeHTML(m.journal_entry || m.emotional_notes)}</blockquote>` : ''}
       </div>
     `).join('');
   } catch (err) {
@@ -1210,44 +1167,39 @@ async function loadTimeline(range = '30days') {
       const m = item.mood;
       const tasks = item.tasks || [];
 
+      const done = tasks.filter(tItem => tItem.status === 'completed').length;
       return `
         <div class="timeline-node">
           <div class="timeline-dot"></div>
-          <div class="timeline-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-              <strong style="font-size: 1rem; color: var(--text-heading);">📅 ${item.date}</strong>
-              ${m ? `<span class="badge" style="background: var(--accent-light); color: var(--accent); font-size: 0.82rem;">${m.emoji || '✨'} ${tr(m.mood)}</span>` : ''}
+          <div class="timeline-card history-item">
+            <div class="history-head">
+              <span>${(typeof fmtDMY === 'function' ? fmtDMY(item.date) : item.date)}</span>
+              ${m ? `<span class="history-tag mind">${m.emoji || ''} ${tr(m.mood)}</span>` : ''}
             </div>
-
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 8px;">
-              ${h ? `
-                <div style="font-size: 0.82rem; color: var(--text-muted);">
-                  💤 ${L('Giấc ngủ', 'Sleep')}: <strong>${h.sleep_duration ? h.sleep_duration + 'h' : '--'}</strong><br/>
-                  💧 ${L('Nước uống', 'Water')}: <strong>${h.water_ml ? h.water_ml + ' ml' : '--'}</strong><br/>
-                  🏃 ${L('Vận động', 'Activity')}: <strong>${tr(h.exercise_status || 'No')}</strong> ${h.exercise_type ? '(' + h.exercise_type + ')' : ''}
-                </div>
-              ` : `<div style="font-size: 0.82rem; color: var(--text-muted);">${L('Chưa điểm danh thể chất', 'No physical check-in')}</div>`}
-
-              ${m ? `
-                <div style="font-size: 0.82rem; color: var(--text-muted);">
-                  ⚡ ${L('Căng thẳng', 'Stress')}: <strong>${m.stress_level || '--'}/5</strong><br/>
-                  🌱 ${L('Động lực', 'Motivation')}: <strong>${m.motivation_level || '--'}/5</strong><br/>
-                  🧘 ${L('Thư thái', 'Relaxation')}: <strong>${m.relaxed_score || '--'}/5</strong>
-                </div>
-              ` : `<div style="font-size: 0.82rem; color: var(--text-muted);">${L('Chưa phản chiếu tâm trạng', 'No mood reflection')}</div>`}
+            <div class="tl-cols">
+              <div class="tl-col body">
+                <p class="tl-label">${L('Thân', 'Body')}</p>
+                ${h ? `<dl class="history-stats">
+                  <div><dt>${L('Ngủ', 'Sleep')}</dt><dd>${h.sleep_duration ? h.sleep_duration + L(' giờ', 'h') : '--'}</dd></div>
+                  <div><dt>${L('Nước', 'Water')}</dt><dd>${h.water_ml ? h.water_ml + ' ml' : '--'}</dd></div>
+                  <div><dt>${L('Vận động', 'Activity')}</dt><dd>${h.exercise_type ? escapeHTML(h.exercise_type) : tr(h.exercise_status || 'No')}</dd></div>
+                </dl>` : `<p class="tl-empty">${L('Chưa ghi thể chất', 'No body log')}</p>`}
+              </div>
+              <div class="tl-col mind">
+                <p class="tl-label">${L('Tâm', 'Mind')}</p>
+                ${m ? `<dl class="history-stats">
+                  <div><dt>${L('Căng thẳng', 'Stress')}</dt><dd>${m.stress_level || '--'}/5</dd></div>
+                  <div><dt>${L('Động lực', 'Motivation')}</dt><dd>${m.motivation_level || '--'}/5</dd></div>
+                  <div><dt>${L('Thư thái', 'Relaxed')}</dt><dd>${m.relaxed_score || '--'}/5</dd></div>
+                </dl>` : `<p class="tl-empty">${L('Chưa ghi cảm xúc', 'No mood log')}</p>`}
+              </div>
             </div>
-
-            ${tasks.length > 0 ? `
-              <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-color); font-size: 0.8rem; color: var(--text-muted);">
-                ${L('Đã hoàn thành', 'Completed')} ${tasks.filter(tItem => tItem.status === 'completed').length} / ${tasks.length} ${L('công việc', 'tasks')}
-              </div>
-            ` : ''}
-
-            ${(m && m.journal_entry) ? `
-              <div style="margin-top: 8px; font-size: 0.82rem; color: var(--text-main); background: var(--bg-main); padding: 8px; border-radius: var(--radius-sm); border-left: 3px solid var(--primary);">
-                📖 "${escapeHTML(m.journal_entry)}"
-              </div>
-            ` : ''}
+            ${tasks.length ? `
+              <div class="tl-tasks">
+                <span>${L(`Xong ${done}/${tasks.length} việc`, `${done}/${tasks.length} tasks done`)}</span>
+                <span class="progress"><i style="width:${Math.round(done / tasks.length * 100)}%"></i></span>
+              </div>` : ''}
+            ${(m && m.journal_entry) ? `<blockquote class="history-quote">${escapeHTML(m.journal_entry)}</blockquote>` : ''}
           </div>
         </div>
       `;
@@ -1280,6 +1232,18 @@ async function loadStatistics(startDate = null, endDate = null) {
     const res = await apiRequest(query);
     const stats = res.stats;
 
+    // Màu biểu đồ lấy theo hệ màu của giao diện (danh mục, thân = xanh lá, tâm = tím)
+    const css = getComputedStyle(document.documentElement);
+    const cssVar = (name, fallback) => (css.getPropertyValue(name) || '').trim() || fallback;
+    if (window.Chart) {
+      Chart.defaults.font.family = "'Be Vietnam Pro', system-ui, sans-serif";
+      Chart.defaults.color = cssVar('--text-muted', '#667085');
+      Chart.defaults.borderColor = cssVar('--border-color', '#E3E7ED');
+      Chart.defaults.plugins.legend.labels.usePointStyle = true;
+      Chart.defaults.plugins.legend.labels.boxWidth = 8;
+    }
+    const CAT_COLOR = { Study: '--cat-study', Work: '--cat-work', Exercise: '--cat-exercise', Personal: '--cat-personal', Rest: '--cat-rest', Other: '--cat-other' };
+
     // Productivity Category Chart
     const ctxCategory = document.getElementById('categoryChart').getContext('2d');
     if (AppState.charts.category) AppState.charts.category.destroy();
@@ -1293,12 +1257,15 @@ async function loadStatistics(startDate = null, endDate = null) {
         labels: catLabels.length > 0 ? catLabels.map(tr) : [L('Chưa có công việc', 'No tasks yet')],
         datasets: [{
           data: catData.length > 0 ? catData : [1],
-          backgroundColor: catLabels.length > 0 ? ['#6C9CE8', '#A8D5BA', '#B8A5E8', '#FBBF24', '#38BDF8', '#94A3B8'] : ['#CBD5E1']
+          backgroundColor: catLabels.length > 0 ? catLabels.map(c => cssVar(CAT_COLOR[c] || '--cat-other', '#94A3B8')) : [cssVar('--bg-subtle', '#EEF1F5')],
+          borderWidth: 2,
+          borderColor: cssVar('--bg-card', '#fff')
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        cutout: '62%',
         plugins: { legend: { position: 'bottom' } }
       }
     });
@@ -1307,22 +1274,29 @@ async function loadStatistics(startDate = null, endDate = null) {
     const ctxMood = document.getElementById('moodChart').getContext('2d');
     if (AppState.charts.mood) AppState.charts.mood.destroy();
 
-    const moodLabels = Object.keys(stats.moodCounts);
-    const moodData = Object.values(stats.moodCounts);
+    // Phân bố cảm xúc: thanh ngang xếp từ nhiều đến ít (dễ so hơn biểu đồ tròn nhiều lát)
+    const moodEntries = Object.entries(stats.moodCounts).sort((a, b) => b[1] - a[1]);
+    const moodLabels = moodEntries.map(([k]) => k);
+    const moodData = moodEntries.map(([, v]) => v);
 
     AppState.charts.mood = new Chart(ctxMood, {
-      type: 'pie',
+      type: 'bar',
       data: {
         labels: moodLabels.length > 0 ? moodLabels.map(tr) : [L('Chưa có dữ liệu', 'No data yet')],
         datasets: [{
-          data: moodData.length > 0 ? moodData : [1],
-          backgroundColor: moodLabels.length > 0 ? ['#10B981', '#3B82F6', '#8B5CF6', '#F59E0B', '#EF4444', '#6B7280'] : ['#CBD5E1']
+          label: L('Số lần ghi', 'Times logged'),
+          data: moodData.length > 0 ? moodData : [0],
+          backgroundColor: cssVar('--mind', '#6E5FCF'),
+          borderRadius: 6,
+          barThickness: 14
         }]
       },
       options: {
+        indexAxis: 'y',
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom' } }
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { grid: { display: false } } }
       }
     });
 
@@ -1337,16 +1311,18 @@ async function loadStatistics(startDate = null, endDate = null) {
       data: {
         labels: sleepDates.length > 0 ? sleepDates : ['Chưa có'],
         datasets: [{
-          label: AppState.language === 'vi' ? 'Số giờ ngủ' : 'Hours Slept',
+          label: AppState.language === 'vi' ? 'Số giờ ngủ' : 'Hours slept',
           data: sleepHours.length > 0 ? sleepHours : [0],
-          backgroundColor: '#6C9CE8',
-          borderRadius: 6
+          backgroundColor: cssVar('--body', '#2B8A5E'),
+          borderRadius: 6,
+          maxBarThickness: 28
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        scales: { y: { min: 0, max: 12 } }
+        plugins: { legend: { display: false } },
+        scales: { y: { min: 0, max: 12 }, x: { grid: { display: false } } }
       }
     });
 
@@ -1365,14 +1341,16 @@ async function loadStatistics(startDate = null, endDate = null) {
           {
             label: AppState.language === 'vi' ? 'Căng thẳng (1-5)' : 'Stress (1-5)',
             data: stressVals.length > 0 ? stressVals : [0],
-            borderColor: '#EF4444',
-            tension: 0.3
+            borderColor: cssVar('--mind', '#6E5FCF'),
+            backgroundColor: cssVar('--mind', '#6E5FCF'),
+            cubicInterpolationMode: 'monotone'
           },
           {
             label: AppState.language === 'vi' ? 'Động lực (1-5)' : 'Motivation (1-5)',
             data: motVals.length > 0 ? motVals : [0],
-            borderColor: '#10B981',
-            tension: 0.3
+            borderColor: cssVar('--body', '#2B8A5E'),
+            backgroundColor: cssVar('--body', '#2B8A5E'),
+            cubicInterpolationMode: 'monotone'
           }
         ]
       },
@@ -1411,9 +1389,9 @@ async function loadWeeklyReport() {
     const summaryText = `
       "${rep.message}"<br/><br/>
       • <strong>${t('completedTasks')}:</strong> ${rep.completedTasks} / ${rep.totalTasks} (${rep.completionRate}%)<br/>
-      • <strong>${AppState.language === 'vi' ? 'Giấc ngủ trung bình' : 'Average Sleep'}:</strong> ${rep.avgSleep} ${AppState.language === 'vi' ? 'giờ/ngày' : 'hours/day'}<br/>
-      • <strong>${AppState.language === 'vi' ? 'Ngày có tâm trạng tích cực' : 'Positive Mood Days'}:</strong> ${rep.positiveMoodDays} / 7 ${AppState.language === 'vi' ? 'ngày' : 'days'}<br/>
-      • <strong>${AppState.language === 'vi' ? 'Mức căng thẳng trung bình' : 'Average Stress'}:</strong> ${rep.avgStress} / 5<br/><br/>
+      • <strong>${AppState.language === 'vi' ? 'Giấc ngủ trung bình' : 'Average sleep'}:</strong> ${rep.avgSleep} ${AppState.language === 'vi' ? 'giờ/ngày' : 'hours/day'}<br/>
+      • <strong>${AppState.language === 'vi' ? 'Ngày có tâm trạng tích cực' : 'Positive mood days'}:</strong> ${rep.positiveMoodDays} / 7 ${AppState.language === 'vi' ? 'ngày' : 'days'}<br/>
+      • <strong>${AppState.language === 'vi' ? 'Mức căng thẳng trung bình' : 'Average stress'}:</strong> ${rep.avgStress} / 5<br/><br/>
       💡 <em>${rep.encouragement}</em>
     `;
     document.getElementById('weeklyReportSummaryText').innerHTML = summaryText;
