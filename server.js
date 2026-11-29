@@ -8,7 +8,7 @@ const { getDb, initDatabase, hashPassword, verifyPassword } = require('./server/
 const P = require('./server/planning');
 const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSession, deleteSession } = require('./server/auth');
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
-const { generateLLMReply, isLLMConfigured, cleanTaskFields } = require('./server/llm-assistant');
+const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require('./server/llm-assistant');
 const { checkGoal } = require('./server/goal-check');
 
 /**
@@ -1115,6 +1115,14 @@ async function routeRequest(req, res) {
       }
 
       // POST /api/ai/chat - send prompt to assistant
+      // GET /api/ai/status[?ping=1] – server có key Groq / Gemini không, dùng model nào; ping=1 gọi thử Gemini.
+      // Không trả về key. Cần đăng nhập.
+      if (pathname === '/api/ai/status' && method === 'GET') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        return sendJSON(res, 200, { success: true, ...(await aiStatus({ ping: parsedUrl.query.ping === '1' })) });
+      }
+
       if (pathname === '/api/ai/chat' && method === 'POST') {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
@@ -1500,6 +1508,8 @@ async function routeRequest(req, res) {
 
       // POST /api/plan/apply – áp dụng lịch trình AI đề xuất (bản nháp) vào thời gian biểu.
       // Việc nào trùng giờ với việc đã có hoặc khung giờ cố định thì bỏ qua và báo lại.
+      // repeat_until (YYYY-MM-DD, tuỳ chọn): bản nháp là một tuần mẫu, lặp lại mỗi tuần đến ngày này
+      // (tối đa 26 tuần kể từ hôm nay), để thời hạn 2 tuần, 1 tháng... được xếp đủ chứ không chỉ 7 ngày.
       if (pathname === '/api/plan/apply' && method === 'POST') {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
@@ -1511,6 +1521,21 @@ async function routeRequest(req, res) {
           if (titleProblem) return sendJSON(res, titleProblem.status, titleProblem.body);
         }
         const now = new Date().toISOString();
+
+        // Lặp tuần mẫu đến hạn
+        const MAX_APPLY = 800;
+        let repeatedUntil = null;
+        const today = P.localNow(tz).date;
+        if (P.isRealDate(body.repeat_until) && body.repeat_until >= today) {
+          const until = body.repeat_until < P.addDays(today, 26 * 7) ? body.repeat_until : P.addDays(today, 26 * 7);
+          const base = list.filter(t => t && P.isRealDate(t.date));
+          for (let week = 1; list.length < MAX_APPLY; week++) {
+            const copies = base.map(t => ({ ...t, date: P.addDays(t.date, 7 * week) })).filter(t => t.date <= until);
+            if (!copies.length) break;
+            list.push(...copies.slice(0, MAX_APPLY - list.length));
+          }
+          repeatedUntil = list.reduce((m, t) => (t && t.date > m ? t.date : m), '') || null;
+        }
 
         // Chưa có thời gian biểu: tạo khung giờ ngủ / đi học / ăn uống từ phiếu thông tin
         let blocksCreated = 0;
@@ -1541,7 +1566,7 @@ async function routeRequest(req, res) {
             goalId, t.duration_minutes || null, t.deadline || null, now, now);
           added++;
         }
-        return sendJSON(res, 200, { success: true, added, skipped, blocksCreated });
+        return sendJSON(res, 200, { success: true, added, skipped, blocksCreated, repeatedUntil });
       }
 
       if (pathname === '/api/routine' || pathname.startsWith('/api/routine/')) {

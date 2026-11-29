@@ -46,7 +46,7 @@ const INTENT_HINTS = {
   disruption: `The user just declared a disruption (already saved). Re-plan the affected pending tasks by priority, deadline and time left: find free slots before each deadline, keep urgent/high-priority work, shorten or split long tasks, push or drop low-priority ones. Do NOT just move everything to tomorrow or overload one day. Explain briefly what moved and why.`,
   goal_breakdown: `Break the goal into concrete tasks (create_goal first if it doesn't exist) with duration_minutes, priority and deadline, in a sensible order, placed with find_free_slots before the goal deadline (prefer study slots and the best focus time, respect max focus minutes). If it doesn't fit, say so and propose options.`,
   allocate_free_time: `Allocate the user's free time in the given range (default rest of this week) with find_free_slots: fill a reasonable share, not all, with work toward active goals and habits, respecting energy, focus time and breaks.`,
-  create_schedule: `The user is building a new schedule in the "Create" screen. Their answers (goal, deadline, daily time, intake form with sleep/wake and school/work hours) are in the message and <app_state>. Answer ONLY with a JSON object: {"reply": string, "tasks": [{"title": string, "date": "YYYY-MM-DD", "start_time": "HH:MM", "end_time": "HH:MM", "category": "Study"|"Work"|"Exercise"|"Personal"|"Rest"|"Other", "priority": "low"|"medium"|"high"}]}. FIRST check the goal is realistic (see Realism); if it is not, return "tasks": [] and explain in "reply" (one or two sentences, offer a realistic target). Otherwise "tasks" is the WHOLE draft for the next 7 days (if a draft already exists, return the full updated draft with the user's change applied). Every task must sit fully inside one of the "free slots" in <app_state>; never overlap each other. Use the user's daily time for the goal, split into sessions no longer than their max focus minutes, at their best focus time when possible, with breaks between sessions. "reply" is 1-3 short lines in the reply language: what the draft covers and that they can press "Áp dụng vào thời gian biểu" or ask for changes. Nothing is saved until they press it.`,
+  create_schedule: `The user is building a new schedule in the "Create" screen. Their answers (goal, deadline, daily time, intake form with sleep/wake and school/work hours) are in the message and <app_state>. Answer ONLY with a JSON object: {"reply": string, "tasks": [{"title": string, "date": "YYYY-MM-DD", "start_time": "HH:MM", "end_time": "HH:MM", "category": "Study"|"Work"|"Exercise"|"Personal"|"Rest"|"Other", "priority": "low"|"medium"|"high"}]}. FIRST check the goal is realistic (see Realism); if it is not, return "tasks": [] and explain in "reply" (one or two sentences, offer a realistic target). Otherwise "tasks" is the WHOLE draft for the next 7 days (if a draft already exists, return the full updated draft with the user's change applied); never place a task after the goal deadline. This week is a template: when the user applies it, the app repeats it every week until the deadline, so make it a steady weekly routine (same days and times each week), not a one-off. Every task must sit fully inside one of the "free slots" in <app_state>; never overlap each other. Use the user's daily time for the goal, split into sessions no longer than their max focus minutes, at their best focus time when possible, with breaks between sessions. "reply" is 1-3 short lines in the reply language: what the draft covers and that they can press "Áp dụng vào thời gian biểu" or ask for changes. Nothing is saved until they press it.`,
   behind_schedule: `The user is behind. Using overdue/pending tasks and goal forecasts, adjust only what's needed (no full rebuild): re-slot missed tasks by priority and deadline, shrink or drop low-value items, and say honestly whether the deadline is still realistic.`
 };
 
@@ -560,6 +560,32 @@ function describeError(err, language) {
   return vi ? 'Trợ lý AI đang gặp sự cố, thử lại sau ít phút nhé.' : 'The AI assistant hit a problem, please try again in a moment.';
 }
 
+/** Một câu ngắn nói vì sao Gemini dự phòng lỗi, để người dùng / người quản trị biết mà sửa. */
+function describeGeminiError(err, language) {
+  const vi = language !== 'en';
+  const s = err && err.status;
+  if (s === 400 && /api key|API_KEY_INVALID/i.test(err.message)) return vi ? 'GEMINI_API_KEY không hợp lệ' : 'GEMINI_API_KEY is invalid';
+  if (s === 401 || s === 403) return vi ? 'GEMINI_API_KEY không hợp lệ hoặc chưa được cấp quyền' : 'GEMINI_API_KEY is invalid or not allowed';
+  if (s === 404) return vi ? `không có model "${GEMINI_MODEL}" (sửa GEMINI_MODEL)` : `model "${GEMINI_MODEL}" not found (fix GEMINI_MODEL)`;
+  if (s === 429) return vi ? 'Gemini cũng đang hết lượt miễn phí' : 'Gemini is out of free quota too';
+  if (err && err.name === 'TimeoutError') return vi ? 'Gemini phản hồi quá lâu' : 'Gemini timed out';
+  return vi ? `Gemini lỗi${s ? ` HTTP ${s}` : ''}` : `Gemini failed${s ? ` (HTTP ${s})` : ''}`;
+}
+
+/** Trạng thái cấu hình AI (không lộ key). ping = true: gọi thử Gemini một câu rất ngắn. */
+async function aiStatus({ ping = false } = {}) {
+  const out = { groq: hasGroq(), groq_model: MODEL, groq_fallback_model: FALLBACK_MODEL, gemini: hasGemini(), gemini_model: GEMINI_MODEL };
+  if (ping && hasGemini()) {
+    try {
+      await callGroq([{ role: 'user', content: 'Reply with OK.' }], GEMINI_MODEL, { json: true, provider: 'gemini', timeoutMs: 15000 });
+      out.gemini_ping = 'ok';
+    } catch (err) {
+      out.gemini_ping = `${describeGeminiError(err, 'vi')}: ${String(err.message).slice(0, 200)}`;
+    }
+  }
+  return out;
+}
+
 /**
  * Trả lời một tin nhắn. Tin nhắn của người dùng phải đã được lưu vào ai_chats trước khi gọi.
  * @returns {{ reply: string, type: string, tasksChanged: object }}
@@ -659,7 +685,10 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
     } catch (err) {
       firstErr = err;
       console.error('[LifeCare AI] Groq call failed:', err.message);
-      if (!canFallBack()) return errorResult(err);
+      if (!canFallBack()) {
+        if (hasGemini()) console.warn(`[LifeCare AI] Không chuyển sang Gemini: ${Object.values(changes).some(Boolean) ? 'AI đã sửa dữ liệu trong lượt này' : 'không còn đủ thời gian'}`);
+        return errorResult(err);
+      }
     }
   }
   if (!hasGemini()) return errorResult(firstErr || new Error('No AI provider configured'));
@@ -668,7 +697,15 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
     return await run(await buildMessages(true), geminiCtx());
   } catch (err) {
     console.error('[LifeCare AI] Gemini call failed:', err.message);
-    return errorResult(firstErr || err);
+    // Báo cả lỗi Groq lẫn lý do Gemini dự phòng lỗi, không giấu lỗi Gemini sau lỗi Groq
+    const result = errorResult(firstErr || err);
+    if (firstErr) {
+      result.reply += language === 'en'
+        ? ` (Backup AI also failed: ${describeGeminiError(err, 'en')}.)`
+        : ` (AI dự phòng cũng lỗi: ${describeGeminiError(err, 'vi')}.)`;
+      if (err.status === 401 || err.status === 403 || err.status === 404) result.retryable = firstErr.status === 429;
+    }
+    return result;
   }
 }
 
@@ -803,4 +840,4 @@ function cleanDraft(list) {
 
 const isLLMConfigured = () => hasGroq() || hasGemini();
 
-module.exports = { generateLLMReply, isLLMConfigured, cleanTaskFields, INTENT_HINTS, formAskedInText, withoutFormQuestions };
+module.exports = { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields, INTENT_HINTS, formAskedInText, withoutFormQuestions };

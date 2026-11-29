@@ -50,6 +50,9 @@ const CreateStudio = (() => {
     ...((i.focus_times && i.focus_times.length ? i.focus_times : (i.focus_time ? [i.focus_time] : [])).filter(k => FOCUS[k]).map(k => (lang === 'vi' ? FOCUS[k][0] : lbl(FOCUS[k])))),
     ...(i.focus_windows || []).map(w => `${w.start}–${w.end}`)
   ].join(', ');
+  // Không có hạn thì lặp tuần mẫu 4 tuần; có hạn thì lặp đến ngày hạn (server giới hạn 26 tuần).
+  const NO_DEADLINE_WEEKS = 4;
+  const repeatUntil = () => S.answers.deadline || addDaysStr(todayLocal(), NO_DEADLINE_WEEKS * 7 - 1);
   const pick = (obj, keys) => Object.fromEntries(keys.filter(k => obj && obj[k] !== undefined).map(k => [k, obj[k]]));
 
   const S = {
@@ -112,6 +115,7 @@ const CreateStudio = (() => {
     S.answers = {};
     S.draft = [];
     S.applied = false;
+    S.appliedUntil = null;
     S.phase = 'ask';
     S.redoGoal = false;
     S.busy = false;
@@ -488,7 +492,7 @@ const CreateStudio = (() => {
       `Thời hạn: ${a.deadline || 'chưa có'}${a.deadlineLabel ? ` (${a.deadlineLabel})` : ''}`,
       `Thời gian mỗi ngày cho mục tiêu: ${i.daily_minutes || 60} phút`,
       focusWhen(i, 'vi') ? `Giờ tập trung mong muốn: ${focusWhen(i, 'vi')}; mỗi lần ngồi học tối đa ${i.focus_minutes || 45} phút` : '',
-      'Hãy lập bản nháp lịch 7 ngày tới.',
+      'Hãy lập bản nháp lịch 7 ngày tới. Đây là tuần mẫu: khi áp dụng, app lặp lại tuần này mỗi tuần đến hạn, nên xếp giờ đều đặn giữa các ngày và không xếp sau ngày hạn.',
       extraNote ? `Ghi chú thêm: ${extraNote}` : ''
     ].filter(Boolean).join('\n');
     await ask(msg, { silentUser: !extraNote });
@@ -586,16 +590,22 @@ const CreateStudio = (() => {
     const btn = side.querySelector('[data-apply]');
     if (btn) { btn.disabled = true; btn.textContent = L('Đang áp dụng…', 'Applying…'); }
     try {
-      const r = await apiRequest('/api/plan/apply', { method: 'POST', body: JSON.stringify({ tasks: S.draft }) });
+      const r = await apiRequest('/api/plan/apply', { method: 'POST', body: JSON.stringify({ tasks: S.draft, repeat_until: repeatUntil() }) });
       S.applied = true;
       S.phase = 'chat';
+      S.appliedUntil = r.repeatedUntil || null;
       const skipped = r.skipped || [];
+      // nhiều tuần có thể bỏ qua nhiều buổi cùng tên: chỉ kể vài tên, kèm tổng số
+      const names = [...new Set(skipped.map(s => s.title))];
+      const namesText = names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : '');
+      const untilVi = r.repeatedUntil ? `, từ nay đến ${fmtDMY(r.repeatedUntil)}` : '';
+      const untilEn = r.repeatedUntil ? `, through ${r.repeatedUntil}` : '';
       bot(L(
-        `Đã áp dụng ${r.added} việc vào thời gian biểu${r.blocksCreated ? ` và tạo ${r.blocksCreated} khung giờ cố định từ giờ giấc của bạn` : ''}.` +
-          (skipped.length ? `\n${skipped.length} việc bị bỏ qua vì trùng giờ: ${skipped.map(s => s.title).join(', ')}.` : '') +
+        `Đã áp dụng ${r.added} buổi vào thời gian biểu${untilVi}${r.blocksCreated ? ` và tạo ${r.blocksCreated} khung giờ cố định từ giờ giấc của bạn` : ''}.` +
+          (skipped.length ? `\n${skipped.length} buổi bị bỏ qua vì trùng giờ với lịch có sẵn: ${namesText}.` : '') +
           '\nBạn vẫn có thể nhắn tiếp để đổi giờ, thêm hay bớt việc. Mình sẽ sửa thẳng vào lịch.',
-        `Applied ${r.added} tasks${r.blocksCreated ? ` and created ${r.blocksCreated} fixed blocks from your hours` : ''}.` +
-          (skipped.length ? `\n${skipped.length} skipped because of overlaps: ${skipped.map(s => s.title).join(', ')}.` : '') +
+        `Applied ${r.added} sessions${untilEn}${r.blocksCreated ? ` and created ${r.blocksCreated} fixed blocks from your hours` : ''}.` +
+          (skipped.length ? `\n${skipped.length} skipped because they overlap existing plans: ${namesText}.` : '') +
           '\nKeep chatting to move, add or remove tasks. I will edit the schedule directly.'
       ));
       input.placeholder = L('Ví dụ: dời buổi thứ Ba sang 20:00', 'E.g. move Tuesday’s session to 20:00');
@@ -674,7 +684,8 @@ const CreateStudio = (() => {
     side.innerHTML = `
       <div class="sd-head">
         <h3>${L('Bản nháp lịch trình', 'Draft schedule')}</h3>
-        <p>${L(`${S.draft.length} buổi, tổng ${minutesText(total)}. Chưa lưu.`, `${S.draft.length} sessions, ${total} min in total. Not saved yet.`)}</p>
+        <p>${L(`Tuần mẫu: ${S.draft.length} buổi, tổng ${minutesText(total)}. Chưa lưu.`, `Template week: ${S.draft.length} sessions, ${total} min in total. Not saved yet.`)}</p>
+        <p class="sd-repeat">${repeatNote()}</p>
       </div>
       <div class="sd-days">
         ${groupByDate(S.draft).map(([date, items]) => `
@@ -690,6 +701,18 @@ const CreateStudio = (() => {
     side.querySelector('[data-apply]').addEventListener('click', apply);
   }
 
+  /** Câu báo tuần mẫu sẽ được lặp đến khi nào. */
+  function repeatNote() {
+    const until = repeatUntil();
+    const lastDraft = S.draft.reduce((m, t) => (t.date > m ? t.date : m), '');
+    if (lastDraft && until <= lastDraft) return L('Lịch này đã phủ đến hạn của bạn.', 'This already covers your deadline.');
+    const weeks = Math.ceil((daysBetweenStr(todayLocal(), until) + 1) / 7);
+    return S.answers.deadline
+      ? L(`Khi áp dụng, tuần này được lặp lại mỗi tuần đến hạn ${fmtDMY(until)} (khoảng ${weeks} tuần).`, `When applied, this week repeats every week until ${until} (about ${weeks} weeks).`)
+      : L(`Chưa có hạn: khi áp dụng, tuần này được lặp lại ${NO_DEADLINE_WEEKS} tuần (đến ${fmtDMY(until)}).`, `No deadline: when applied, this week repeats for ${NO_DEADLINE_WEEKS} weeks (until ${until}).`);
+  }
+  const daysBetweenStr = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+
   /** Sau khi áp dụng: hiện các việc tuần này (đã lưu) để người dùng thấy AI sửa thẳng vào lịch. */
   async function renderAppliedWeek() {
     if (!S.applied || !side) return;
@@ -703,7 +726,7 @@ const CreateStudio = (() => {
     side.innerHTML = `
       <div class="sd-head">
         <h3>${L('Đã áp dụng', 'Applied')}</h3>
-        <p>${L('Lịch 7 ngày tới, cập nhật mỗi khi bạn nhắn AI sửa.', 'Next 7 days, updated as you ask the AI for changes.')}</p>
+        <p>${L('Lịch 7 ngày tới, cập nhật mỗi khi bạn nhắn AI sửa.', 'Next 7 days, updated as you ask the AI for changes.')}${S.appliedUntil ? L(` Đã lưu đến ${fmtDMY(S.appliedUntil)}, xem đủ trong Thời gian biểu.`, ` Saved through ${S.appliedUntil}; see it all in the timetable.`) : ''}</p>
       </div>
       <div class="sd-days">
         ${groupByDate(tasks).map(([date, items]) => `

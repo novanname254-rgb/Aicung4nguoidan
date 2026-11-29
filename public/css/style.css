@@ -1792,6 +1792,7 @@ body.studio-open { overflow: hidden; }
 
 .sd-head h3 { font-size: 1.05rem; font-weight: 800; color: var(--text-heading); }
 .sd-head p { font-size: 0.84rem; color: var(--text-muted); margin-top: 2px; }
+.sd-head p.sd-repeat { margin-top: 6px; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--text-main); }
 .sd-days { display: flex; flex-direction: column; gap: 16px; }
 .sd-day h4 { font-size: 0.86rem; font-weight: 800; color: var(--text-heading); margin-bottom: 6px; }
 .sd-day h4 span { font-weight: 600; color: var(--text-muted); margin-left: 4px; }
