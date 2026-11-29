@@ -1203,6 +1203,21 @@ async function routeRequest(req, res) {
         return sendJSON(res, 404, { success: false, message: 'Not found.' });
       }
 
+      // GET /api/ai/export?format=txt|json – tải lịch sử chat với trợ lý AI
+      if (pathname === '/api/ai/export' && method === 'GET') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const chats = await Conv.exportChats(db, user.id);
+        const lang = parsedUrl.query.language === 'en' ? 'en' : 'vi';
+        const stamp = new Date().toISOString().slice(0, 10);
+        if (parsedUrl.query.format === 'json') {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="lifecare-chat-${stamp}.json"` });
+          return res.end(JSON.stringify({ lifecare_chat_export: '1.0', export_date: new Date().toISOString(), chats }, null, 2));
+        }
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="lifecare-chat-${stamp}.txt"` });
+        return res.end(Conv.chatsToText(chats, { name: user.full_name, language: lang, tz }));
+      }
+
       // Điều AI ghi nhớ về người dùng (dùng chung mọi phiên): GET /api/ai/memory · DELETE /api/ai/memory[/:id]
       if (pathname === '/api/ai/memory' || pathname.startsWith('/api/ai/memory/')) {
         const user = await getAuthUser(req);
@@ -1576,7 +1591,8 @@ async function routeRequest(req, res) {
           disruptions,
           health_checkins: health,
           mood_checkins: mood,
-          ai_memories: await Conv.listMemories(db, user.id)
+          ai_memories: await Conv.listMemories(db, user.id),
+          ai_chats: await Conv.exportChats(db, user.id)
         };
 
         res.writeHead(200, {

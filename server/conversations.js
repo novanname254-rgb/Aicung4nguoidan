@@ -144,7 +144,39 @@ async function memoryContext(db, userId, currentConversationId, { titles = true 
   return lines.join('\n');
 }
 
+/** Toàn bộ lịch sử chat để tải về: các phiên (cả tin nhắn ở màn hình "Tạo lịch trình"), cũ nhất trước. */
+async function exportChats(db, userId) {
+  await adoptLegacy(db, userId);
+  const convs = await db.prepare('SELECT id, title, created_at, updated_at FROM ai_conversations WHERE user_id = ? ORDER BY created_at ASC').all(userId);
+  const msgs = await db.prepare('SELECT conversation_id, role, message, created_at FROM ai_chats WHERE user_id = ? ORDER BY created_at ASC').all(userId);
+  const by = new Map();
+  msgs.forEach(m => { const k = m.conversation_id || ''; if (!by.has(k)) by.set(k, []); by.get(k).push({ role: m.role, message: m.message, created_at: m.created_at }); });
+  const out = convs.map(c => ({ title: c.title, created_at: c.created_at, updated_at: c.updated_at, messages: by.get(c.id) || [] }));
+  const studio = by.get(CREATE_CONV);
+  if (studio && studio.length) out.push({ title: 'Tạo lịch trình', created_at: studio[0].created_at, updated_at: studio[studio.length - 1].created_at, messages: studio });
+  return out;
+}
+
+/** Bản chữ dễ đọc của lịch sử chat. */
+function chatsToText(chats, { name = '', language = 'vi', tz = 'Asia/Ho_Chi_Minh' } = {}) {
+  const en = language === 'en';
+  let f;
+  try { f = new Intl.DateTimeFormat('sv-SE', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  catch { f = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  const fmt = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : f.format(d); }; // giờ địa phương, VD 2026-11-29 22:03
+  const lines = [en ? `LifeCare – AI chat history${name ? ` of ${name}` : ''}` : `LifeCare – Lịch sử chat với trợ lý AI${name ? ` của ${name}` : ''}`,
+    `${en ? 'Exported' : 'Xuất lúc'}: ${fmt(new Date().toISOString())}`, ''];
+  for (const c of chats) {
+    lines.push('='.repeat(60), `${c.title}  (${fmt(c.created_at)})`, '='.repeat(60));
+    for (const m of c.messages) lines.push(`[${fmt(m.created_at)}] ${m.role === 'user' ? (en ? 'You' : 'Bạn') : 'AI'}:`, m.message, '');
+    lines.push('');
+  }
+  if (!chats.length) lines.push(en ? '(No chats yet.)' : '(Chưa có cuộc trò chuyện nào.)');
+  return lines.join('\n');
+}
+
 module.exports = {
+  exportChats, chatsToText,
   CREATE_CONV, fold, titleFrom, getConversation, createConversation, touchConversation, renameConversation,
   deleteConversation, listConversations, listMessages, listMemories, saveMemory, deleteMemory, memoryContext
 };
