@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lifecare-cache-v36';
+const CACHE_NAME = 'lifecare-cache-v37';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -16,7 +16,8 @@ const ASSETS_TO_CACHE = [
   '/js/tour.js?v=20261130f',
   '/manifest.json',
   '/icons/icon-192.svg',
-  '/icons/icon-512.svg'
+  '/icons/icon-512.svg',
+  '/icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
