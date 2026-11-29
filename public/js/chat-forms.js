@@ -111,21 +111,164 @@ const ChatForms = (() => {
     (v.busy_start ? L(`; bận ${v.busy_start}–${v.busy_end} ${daysText(v.busy_days)}`, `; busy ${v.busy_start}–${v.busy_end} ${daysText(v.busy_days)}`) : L('; không có giờ học / làm cố định', '; no fixed class or work hours'));
 
   // ------------------------------------------------------------ giờ tập trung
-  function focusFields(d) {
+  // Chọn được nhiều buổi, thêm một khung giờ riêng (VD 14:00–16:00), số phút tự nhập ngoài các mức gợi ý.
+  const FOCUS_KEYS = Object.keys(FOCUS);
+  const focusTimesOf = d => {
+    const list = Array.isArray(d.focus_times) ? d.focus_times.filter(k => FOCUS[k]) : [];
+    if (list.length) return list;
+    return FOCUS[d.focus_time] ? [d.focus_time] : (d.focus_windows && d.focus_windows.length ? [] : ['evening']);
+  };
+
+  /** Hàng gợi ý số phút + ô "Khác" để tự nhập. */
+  function minutePills(name, presets, value, fmt, max) {
+    const isPreset = presets.includes(value);
     return `
-      <fieldset class="cf-set"><legend>${L('Bạn tập trung tốt nhất vào', 'You focus best in the')}</legend>
-        <div class="cf-pills">${pills('focus_time', Object.entries(FOCUS).map(([k, v]) => [k, lbl(v)]), k => (d.focus_time || 'evening') === k)}</div>
+      <div class="cf-pills">${pills(name, presets.map(m => [m, fmt(m)]), m => isPreset && value === m)}
+        <label class="cf-pill"><input type="radio" name="${name}" value="custom" ${isPreset ? '' : 'checked'} /><span>${L('Khác', 'Other')}</span></label>
+      </div>
+      <label class="cf-custom" ${isPreset ? 'hidden' : ''}>
+        <input type="number" name="${name}_custom" min="10" max="${max}" step="5" inputmode="numeric" value="${isPreset ? '' : esc(value)}" ${isPreset ? 'disabled' : ''} aria-label="${L('Số phút', 'Minutes')}" />
+        <span>${L('phút', 'min')}</span>
+      </label>`;
+  }
+
+  function focusFields(d) {
+    const times = focusTimesOf(d);
+    const w = (d.focus_windows || [])[0] || {};
+    const ids = { ws: uid('ws'), we: uid('we') };
+    return `
+      <fieldset class="cf-set"><legend>${L('Bạn tập trung tốt nhất vào (chọn được nhiều buổi)', 'You focus best in the (pick any)')}</legend>
+        <div class="cf-pills">${pills('focus_times', FOCUS_KEYS.map(k => [k, lbl(FOCUS[k])]), k => times.includes(k), 'checkbox')}</div>
       </fieldset>
+      <div class="cf-grid">
+        <label class="cf-field" for="${ids.ws}"><span>${L('Hoặc khung giờ riêng, từ', 'Or your own hours, from')} <em>${L('không bắt buộc', 'optional')}</em></span><input id="${ids.ws}" type="time" name="window_start" value="${esc(w.start || '')}" /></label>
+        <label class="cf-field" for="${ids.we}"><span>${L('Đến', 'Until')}</span><input id="${ids.we}" type="time" name="window_end" value="${esc(w.end || '')}" /></label>
+      </div>
+      <input type="hidden" name="extra_windows" value="${esc(JSON.stringify((d.focus_windows || []).slice(1)))}" />
       <fieldset class="cf-set"><legend>${L('Mỗi lần ngồi học / làm được', 'Each session lasts')}</legend>
-        <div class="cf-pills">${pills('focus_minutes', SESSION.map(m => [m, `${m} ${L('phút', 'min')}`]), m => Number(d.focus_minutes || 45) === m)}</div>
+        ${minutePills('focus_minutes', SESSION, Number(d.focus_minutes || 45), m => `${m} ${L('phút', 'min')}`, 240)}
       </fieldset>
       <fieldset class="cf-set"><legend>${L('Mỗi ngày dành cho mục tiêu', 'Time a day for your goals')}</legend>
-        <div class="cf-pills">${pills('daily_minutes', DAILY.map(m => [m, dur(m)]), m => Number(d.daily_minutes || 60) === m)}</div>
-      </fieldset>`;
+        ${minutePills('daily_minutes', DAILY, Number(d.daily_minutes || 60), dur, 720)}
+      </fieldset>
+      <p class="cf-hint">${L('Bạn cũng có thể gõ vào ô chat, ví dụ: "chiều và tối, mỗi lần 30 phút, mỗi ngày 1 tiếng" hoặc "14h-16h".', 'You can also type in the chat, e.g. "afternoon and evening, 30 min sessions, 1 hour a day" or "2pm-4pm".')}</p>`;
   }
-  const readFocus = f => ({ focus_time: f.get('focus_time'), focus_minutes: Number(f.get('focus_minutes')), daily_minutes: Number(f.get('daily_minutes')) });
-  const focusSummary = v => L(`Tập trung tốt nhất ${lbl(FOCUS[v.focus_time]).toLowerCase()}, mỗi lần ${v.focus_minutes} phút, mỗi ngày ${dur(v.daily_minutes)}`,
-    `Best focus in the ${lbl(FOCUS[v.focus_time]).toLowerCase()}, ${v.focus_minutes} min per session, ${dur(v.daily_minutes)} a day`);
+
+  function readFocus(f) {
+    const minutes = name => Number(f.get(name) === 'custom' ? f.get(`${name}_custom`) : f.get(name));
+    const ws = f.get('window_start') || '', we = f.get('window_end') || '';
+    const times = f.getAll('focus_times');
+    let extra = [];
+    try { extra = JSON.parse(f.get('extra_windows') || '[]'); } catch (e) { extra = []; }
+    return {
+      focus_times: times,
+      focus_time: times[0] || null,
+      focus_windows: [...(ws && we ? [{ start: ws, end: we }] : []), ...(Array.isArray(extra) ? extra : [])],
+      focus_minutes: minutes('focus_minutes'),
+      daily_minutes: minutes('daily_minutes'),
+      _window_partial: !!(ws || we) && !(ws && we)
+    };
+  }
+
+  /** Lỗi của phiếu giờ tập trung (chuỗi rỗng nếu ổn). Dùng chung cho phiếu và câu gõ trong chat. */
+  function focusError(v) {
+    if (v._window_partial) return L('Điền cả giờ bắt đầu và giờ kết thúc của khung giờ riêng, hoặc xoá cả hai.', 'Fill both ends of your own hours, or clear both.');
+    if ((v.focus_windows || []).some(w => w.end <= w.start)) return L('Giờ kết thúc của khung giờ riêng phải sau giờ bắt đầu.', 'Your own hours must end after they start.');
+    if (!(v.focus_times || []).length && !(v.focus_windows || []).length) return L('Chọn ít nhất một buổi, hoặc điền khung giờ riêng.', 'Pick at least one part of the day, or fill your own hours.');
+    if (!(v.focus_minutes >= 10 && v.focus_minutes <= 240)) return L('Mỗi lần ngồi học nhập từ 10 đến 240 phút.', 'A session should be 10 to 240 minutes.');
+    if (!(v.daily_minutes >= 10 && v.daily_minutes <= 720)) return L('Thời gian mỗi ngày nhập từ 10 đến 720 phút.', 'Time a day should be 10 to 720 minutes.');
+    return '';
+  }
+
+  function focusWhenText(v) {
+    const parts = (v.focus_times || []).map(k => lbl(FOCUS[k]).toLowerCase());
+    (v.focus_windows || []).forEach(w => parts.push(`${w.start}–${w.end}`));
+    return parts.join(', ');
+  }
+  const focusSummary = v => L(`Tập trung tốt nhất ${focusWhenText(v)}, mỗi lần ${v.focus_minutes} phút, mỗi ngày ${dur(v.daily_minutes)}`,
+    `Best focus: ${focusWhenText(v)}, ${v.focus_minutes} min per session, ${dur(v.daily_minutes)} a day`);
+
+  /** Điền các giá trị đọc được từ câu gõ tay vào phiếu giờ tập trung đang mở. */
+  function fillFocus(form, p) {
+    if (p.focus_times || p.focus_windows) {
+      const times = p.focus_times || [];
+      form.querySelectorAll('[name="focus_times"]').forEach(c => { c.checked = times.includes(c.value); });
+      const w = p.focus_windows || [];
+      form.querySelector('[name="window_start"]').value = w[0] ? w[0].start : '';
+      form.querySelector('[name="window_end"]').value = w[0] ? w[0].end : '';
+      form.querySelector('[name="extra_windows"]').value = JSON.stringify(w.slice(1));
+    }
+    ['focus_minutes', 'daily_minutes'].forEach(name => {
+      if (p[name] == null) return;
+      const preset = form.querySelector(`[name="${name}"][value="${p[name]}"]`);
+      const custom = form.querySelector(`[name="${name}"][value="custom"]`);
+      const num = form.querySelector(`[name="${name}_custom"]`);
+      (preset || custom).checked = true;
+      num.closest('.cf-custom').hidden = !!preset;
+      num.disabled = !!preset;
+      num.value = preset ? '' : p[name];
+    });
+  }
+
+  /**
+   * Hiểu câu gõ tay về giờ tập trung, VD "chiều với tối, mỗi lần 30p, mỗi ngày 2 tiếng", "14h-16h30".
+   * Trả về các trường đọc được (có thể rỗng); trường nào không nhắc tới thì không có trong kết quả.
+   */
+  function parseFocusText(raw) {
+    let text = ' ' + String(raw || '').toLowerCase() + ' ';
+    const out = {};
+    // Khung giờ: "14h-16h", "14:00 – 16:30", "2h chiều đến 5h", "20h tới 22h"
+    const windows = [];
+    const RANGE = /(\d{1,2})\s*(?:h|g|giờ|:)\s*(\d{2})?\s*(?:-|–|—|đến|tới|to)\s*(\d{1,2})\s*(?:h|g|giờ|:)?\s*(\d{2})?(\s*(?:chiều|tối|pm))?/g;
+    text = text.replace(RANGE, (all, h1, m1, h2, m2, pm) => {
+      let a = Number(h1), b = Number(h2);
+      if (pm) { if (a < 12) a += 12; if (b < 12) b += 12; } else if (b < a && b + 12 > a && b + 12 <= 24) b += 12;
+      const s = a * 60 + Number(m1 || 0);
+      let e = b * 60 + Number(m2 || 0);
+      if (e >= 1440) e = 1439;
+      if (a <= 23 && s < e && windows.length < 4) {
+        const hm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        windows.push({ start: hm(s), end: hm(e) });
+      }
+      return ' ';
+    });
+    if (windows.length) out.focus_windows = windows;
+    // Buổi trong ngày ("tối đa" không phải buổi tối)
+    const times = [];
+    if (/sáng|morning/.test(text)) times.push('morning');
+    if (/chiều|trưa|afternoon/.test(text)) times.push('afternoon');
+    if (/tối(?!\s*đa)|evening/.test(text)) times.push('evening');
+    if (/khuya|đêm|night/.test(text)) times.push('night');
+    if (times.length) out.focus_times = times;
+    // Số phút. Từ khoá "mỗi ngày / day" hay "mỗi lần / buổi / session" đứng trước số (cùng vế câu)
+    // quyết định số đó là gì; không có thì xem từ khoá ngay sau số; vẫn không có thì là mỗi lần ngồi học.
+    const AMOUNT = /(\d+(?:[.,]\d+)?)\s*(phút|p|min|minutes?|mins?|'|giờ|tiếng|h|hours?|hrs?)(?=[\s,.;!?)/]|$)/g;
+    const KIND = /(ngày|day|daily)|(lần|buổi|phiên|session|each)/g;
+    const kindIn = (s, last) => {
+      let k = null, x;
+      KIND.lastIndex = 0;
+      while ((x = KIND.exec(s))) { k = x[1] ? 'daily' : 'session'; if (!last) break; }
+      return k;
+    };
+    const amounts = [];
+    let m, prevEnd = 0;
+    while ((m = AMOUNT.exec(text))) {
+      const n = Number(m[1].replace(',', '.'));
+      const minutes = Math.round(/giờ|tiếng|^h|hour|hr/.test(m[2]) ? n * 60 : n);
+      const end = m.index + m[0].length;
+      const before = text.slice(prevEnd, m.index).split(/[,;.]|\svà\s|\sand\s/).pop();
+      const rest = text.slice(end);
+      const after = rest.slice(0, rest.search(/\d|[,;.]|$/));
+      amounts.push({ minutes, kind: kindIn(before, true) || kindIn(after, false) });
+      prevEnd = end;
+    }
+    amounts.forEach(a => {
+      const kind = a.kind || (out.focus_minutes == null ? 'session' : 'daily');
+      if (kind === 'daily' && out.daily_minutes == null && a.minutes >= 10 && a.minutes <= 720) out.daily_minutes = a.minutes;
+      else if (kind === 'session' && out.focus_minutes == null && a.minutes >= 10 && a.minutes <= 240) out.focus_minutes = a.minutes;
+    });
+    return out;
+  }
 
   // ------------------------------------------------------------ mục tiêu
   function goalFields(d) {
@@ -206,6 +349,21 @@ const ChatForms = (() => {
       update();
     }
 
+    if (kind === 'focus') {
+      // Chọn "Khác" thì hiện ô nhập số phút
+      form.addEventListener('change', e => {
+        const name = e.target.name;
+        // sửa tay khung giờ riêng: bỏ các khung giờ thêm đã đọc từ câu chat
+        if (name === 'window_start' || name === 'window_end') form.querySelector('[name="extra_windows"]').value = '[]';
+        if (name !== 'focus_minutes' && name !== 'daily_minutes') return;
+        const box = form.querySelector(`[name="${name}_custom"]`).closest('.cf-custom');
+        const num = box.querySelector('input');
+        box.hidden = e.target.value !== 'custom';
+        num.disabled = box.hidden; // ô ẩn không chặn gửi phiếu
+        if (!box.hidden) num.focus();
+      });
+    }
+
     let goalState = { ok: true, check: null };
     if (kind === 'goal') {
       const dateInput = form.querySelector('.cf-date');
@@ -261,6 +419,9 @@ const ChatForms = (() => {
         summary = routineSummary(v);
       } else if (kind === 'focus') {
         v = readFocus(f);
+        const bad = focusError(v);
+        if (bad) return showError(bad);
+        delete v._window_partial;
         summary = focusSummary(v);
       } else {
         v = readGoal(f);
@@ -329,5 +490,5 @@ const ChatForms = (() => {
     return bubble;
   }
 
-  return { build, showInDrawer, loadIntake, saveIntake, routineSummary, focusSummary, daysText };
+  return { build, showInDrawer, loadIntake, saveIntake, routineSummary, focusSummary, focusError, readFocus, parseFocusText, fillFocus, daysText };
 })();

@@ -298,7 +298,10 @@ const ROUTINE_TEMPLATES = {
 
 // ---------------------------------------------------------------- phiếu thông tin lập lịch (hỏi một lần, lưu lại)
 // Lưu trong users.psych_profile dưới khoá "intake":
-// { role, wake, sleep, busy_start, busy_end, busy_days[], focus_time, focus_minutes, daily_minutes, updated_at }
+// { role, wake, sleep, busy_start, busy_end, busy_days[], focus_time, focus_times[], focus_windows[{start,end}],
+//   focus_minutes, daily_minutes, updated_at }
+// focus_times: các buổi tập trung tốt (chọn được nhiều); focus_time = buổi đầu tiên, giữ cho dữ liệu cũ.
+// focus_windows: khung giờ riêng người dùng tự nhập (VD 14:00–16:00), ưu tiên hơn các buổi.
 const INTAKE_ROLES = ['student', 'university', 'worker', 'other'];
 const FOCUS_TIMES = ['morning', 'afternoon', 'evening', 'night'];
 
@@ -306,6 +309,12 @@ function cleanIntake(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const time = v => (isTime(v) ? v : null);
   const num = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
+  const picked = Array.isArray(raw.focus_times) ? raw.focus_times : (raw.focus_time ? [raw.focus_time] : []);
+  const focusTimes = FOCUS_TIMES.filter(t => picked.includes(t));
+  const focusWindows = (Array.isArray(raw.focus_windows) ? raw.focus_windows : [])
+    .filter(w => w && isTime(w.start) && isTime(w.end) && w.end > w.start)
+    .slice(0, 4)
+    .map(w => ({ start: w.start, end: w.end }));
   const out = {
     role: INTAKE_ROLES.includes(raw.role) ? raw.role : null,
     wake: time(raw.wake),
@@ -313,7 +322,9 @@ function cleanIntake(raw) {
     busy_start: time(raw.busy_start),
     busy_end: time(raw.busy_end),
     busy_days: parseDays(raw.busy_days),
-    focus_time: FOCUS_TIMES.includes(raw.focus_time) ? raw.focus_time : null,
+    focus_time: focusTimes[0] || null,
+    focus_times: focusTimes,
+    focus_windows: focusWindows,
     focus_minutes: num(raw.focus_minutes, 10, 240),
     daily_minutes: num(raw.daily_minutes, 10, 720),
     updated_at: new Date().toISOString()
@@ -403,6 +414,16 @@ function unrealisticGoal(text, { deadline = '', today = '', language = 'vi' } = 
 
 const FOCUS_ORDER = { morning: [6, 12], afternoon: [12, 17], evening: [17, 22], night: [20, 24] };
 
+/** Các khoảng giờ tập trung (phút trong ngày): khung giờ riêng trước, rồi các buổi đã chọn; mặc định buổi tối. */
+function focusRanges(intake) {
+  const i = intake || {};
+  const windows = (i.focus_windows || []).filter(w => isTime(w.start) && isTime(w.end)).map(w => [toMin(w.start), toMin(w.end)]);
+  const times = (i.focus_times && i.focus_times.length ? i.focus_times : (i.focus_time ? [i.focus_time] : []))
+    .filter(t => FOCUS_ORDER[t]).map(t => [FOCUS_ORDER[t][0] * 60, FOCUS_ORDER[t][1] * 60]);
+  const all = [...windows, ...times];
+  return all.length ? all : [[17 * 60, 22 * 60]];
+}
+
 /**
  * Bản nháp đơn giản khi chưa có LLM: mỗi ngày một phiên làm mục tiêu (dài theo thời gian/ngày và
  * giới hạn tập trung), đặt vào khoảng trống gần giờ tập trung tốt nhất. Không bao giờ đè lên lịch khác.
@@ -414,10 +435,11 @@ async function simpleDraft(db, user, plan, tz) {
   const end = plan.deadline && isRealDate(plan.deadline) && plan.deadline >= today ? (plan.deadline < addDays(today, days - 1) ? plan.deadline : addDays(today, days - 1)) : addDays(today, days - 1);
   const daily = Math.max(15, Math.min(240, Number(plan.daily_minutes) || intake.daily_minutes || 60));
   const focusMax = Math.max(15, Math.min(120, intake.focus_minutes || 45));
-  // Chia thời gian mỗi ngày thành các phiên không dài quá sức tập trung (bước 15 phút, tối đa 3 phiên)
-  const sessionsPerDay = Math.max(1, Math.min(3, Math.ceil(daily / focusMax)));
-  const session = Math.max(15, Math.round(daily / sessionsPerDay / 15) * 15);
-  const [fromH, toH] = FOCUS_ORDER[intake.focus_time] || [17, 22];
+  // Chia thời gian mỗi ngày thành các phiên không dài quá sức tập trung (tối đa 6 phiên)
+  // (bước 5 phút để giữ đúng các phiên ngắn như 25 hay 30 phút)
+  const sessionsPerDay = Math.max(1, Math.min(6, Math.ceil(daily / focusMax)));
+  const session = Math.max(15, Math.min(focusMax, Math.round(daily / sessionsPerDay / 5) * 5));
+  const ranges = focusRanges(intake);
   const title = String(plan.goal || 'Mục tiêu').trim().slice(0, 80);
   const slots = await findFreeSlots(db, user.id, today, end, { minMinutes: session, tz, fallbackBlocks: intakeBlocks(intake) });
   const tasks = [];
@@ -425,14 +447,15 @@ async function simpleDraft(db, user, plan, tz) {
     const daySlots = slots.filter(x => x.date === d)
       .map(x => ({ ...x, s: toMin(x.start), e: x.end === '24:00' ? 1440 : toMin(x.end) }))
       .sort((a, b) => {
-        const score = x => (x.s >= fromH * 60 && x.s < toH * 60 ? 0 : 1) + (x.kind === 'study_block' ? -0.5 : 0);
+        const inFocus = x => ranges.some(([a, b]) => x.s < b && x.e > a);
+        const score = x => (inFocus(x) ? 0 : 1) + (x.kind === 'study_block' ? -0.5 : 0);
         return score(a) - score(b) || a.s - b.s;
       });
     let placed = 0;
     for (const sl of daySlots) {
       // Bắt đầu từ giờ tập trung tốt nhất nếu khoảng trống còn đủ chỗ, không thì từ đầu khoảng trống
-      const fromFocus = Math.max(sl.s, fromH * 60);
-      let cursor = Math.ceil((fromFocus + session <= sl.e ? fromFocus : sl.s) / 15) * 15;
+      const fit = ranges.map(([a]) => Math.max(sl.s, a)).find(st => Math.ceil(st / 15) * 15 + session <= sl.e);
+      let cursor = Math.ceil((fit != null ? fit : sl.s) / 15) * 15;
       while (placed < sessionsPerDay && cursor + session <= sl.e) {
         tasks.push({ title: placed ? `${title} (phiên ${placed + 1})` : title, date: d, start_time: toHM(cursor), end_time: toHM(cursor + session), duration_minutes: session, category: 'Study', priority: 'high', description: plan.goal ? `Làm cho mục tiêu: ${plan.goal}` : '' });
         placed++;
