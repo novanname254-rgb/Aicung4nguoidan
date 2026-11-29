@@ -65,9 +65,10 @@ function applyLanguage(lang) {
   // Tiêu đề trang theo mục đang mở (phần tử này có data-i18n mặc định là "Bảng điều khiển")
   const pageTitle = document.getElementById('pageTitle');
   if (pageTitle && AppState.activeView) {
-    const v = AppState.activeView;
-    pageTitle.innerText = t('nav' + v.charAt(0).toUpperCase() + v.slice(1));
+    pageTitle.innerText = viewTitle(AppState.activeView);
+    renderSubtabs(AppState.activeView);
   }
+  updateThemeIcons();
 
   // Chữ chưa gắn data-i18n (giao diện mới, thông báo, dữ liệu mẫu) đi qua từ điển tự động
   if (window.I18nAuto) window.I18nAuto.refresh();
@@ -250,7 +251,7 @@ function initPWA() {
     AppState.deferredPwaPrompt = e;
     const btn = document.getElementById('pwaInstallBtn');
     if (btn) {
-      btn.style.display = 'inline-flex';
+      btn.style.display = 'flex';
       btn.addEventListener('click', async () => {
         btn.style.display = 'none';
         AppState.deferredPwaPrompt.prompt();
@@ -300,6 +301,9 @@ function initTheme() {
 function updateThemeIcons() {
   const sun = document.getElementById('themeIconSun');
   const moon = document.getElementById('themeIconMoon');
+  const label = document.getElementById('themeToggleLabel');
+  if (label) label.textContent = AppState.theme === 'dark' ? L('Tối', 'Dark') : L('Sáng', 'Light');
+  if (!sun || !moon) return;
   if (AppState.theme === 'dark') {
     sun.style.display = 'none';
     moon.style.display = 'block';
@@ -310,19 +314,45 @@ function updateThemeIcons() {
 }
 
 // Sidebar & Page Navigation
-function bindNavigation() {
-  const mobileBtn = document.getElementById('mobileMenuBtn');
-  const sidebar = document.getElementById('appSidebar');
-  mobileBtn.addEventListener('click', () => {
-    sidebar.classList.toggle('open');
-  });
+// 5 mục chính (thanh bên trên máy tính, thanh dưới cùng trên điện thoại); mục có nhiều trang thì hiện tab con.
+const NAV_GROUPS = {
+  today: ['dashboard'],
+  calendar: ['planner', 'routine'],
+  goals: ['goals'],
+  health: ['physical', 'mental'],
+  review: ['statistics', 'timeline'],
+  settings: ['settings']
+};
+const GROUP_TITLE_KEY = { today: 'navDashboard', calendar: 'navCalendar', goals: 'navGoals', health: 'navHealth', review: 'navStatistics', settings: 'navSettings' };
+const SUBTAB_KEY = { planner: 'subTasks', routine: 'subRoutine', physical: 'navPhysical', mental: 'navMental', statistics: 'subWeekly', timeline: 'navTimeline' };
+const groupOf = view => Object.keys(NAV_GROUPS).find(g => NAV_GROUPS[g].includes(view)) || 'today';
+const lastSubView = (() => { try { return JSON.parse(localStorage.getItem('lifecare_subviews') || '{}') || {}; } catch (e) { return {}; } })();
 
-  const links = document.querySelectorAll('.sidebar-nav .nav-link');
-  links.forEach(link => {
-    link.addEventListener('click', () => {
-      const view = link.getAttribute('data-view');
-      navigateToView(view);
-      sidebar.classList.remove('open');
+function navigateToGroup(group) {
+  const views = NAV_GROUPS[group] || NAV_GROUPS.today;
+  navigateToView(views.includes(lastSubView[group]) ? lastSubView[group] : views[0]);
+}
+
+function viewTitle(view) {
+  return t(GROUP_TITLE_KEY[groupOf(view)]);
+}
+
+function renderSubtabs(view) {
+  const bar = document.getElementById('viewSubtabs');
+  if (!bar) return;
+  const views = NAV_GROUPS[groupOf(view)];
+  bar.hidden = views.length < 2;
+  if (bar.hidden) { bar.innerHTML = ''; return; }
+  bar.innerHTML = views.map(v => `<button type="button" role="tab" class="subtab${v === view ? ' active' : ''}" aria-selected="${v === view}" data-subview="${v}">${t(SUBTAB_KEY[v])}</button>`).join('');
+  bar.querySelectorAll('[data-subview]').forEach(b => b.addEventListener('click', () => navigateToView(b.dataset.subview)));
+}
+
+function bindNavigation() {
+  // Mọi nút có data-nav (thanh bên, thanh dưới, menu tài khoản) chuyển tới mục tương ứng
+  document.querySelectorAll('[data-nav]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      closeUserMenu();
+      navigateToGroup(btn.getAttribute('data-nav'));
     });
   });
 
@@ -332,44 +362,74 @@ function bindNavigation() {
   });
 
   document.getElementById('btnGoToPlanner').addEventListener('click', () => navigateToView('planner'));
-  document.getElementById('btnDashPhysCheckin').addEventListener('click', () => navigateToView('physical'));
-  document.getElementById('btnDashMoodCheckin').addEventListener('click', () => navigateToView('mental'));
+  document.getElementById('btnDashHealthDetail')?.addEventListener('click', () => navigateToGroup('health'));
   document.getElementById('btnDashWeeklyReport').addEventListener('click', () => navigateToView('statistics'));
+  bindUserMenu();
+}
+
+// Menu tài khoản (bấm ảnh đại diện): ngôn ngữ, sáng/tối, cài app, cài đặt, đăng xuất
+function closeUserMenu() {
+  const menu = document.getElementById('userMenu');
+  const btn = document.getElementById('userMenuBtn');
+  if (menu && !menu.hidden) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+}
+function bindUserMenu() {
+  const btn = document.getElementById('userMenuBtn');
+  const menu = document.getElementById('userMenu');
+  if (!btn || !menu) return;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = menu.hidden;
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) menu.querySelector('.user-menu-item')?.focus();
+  });
+  document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) closeUserMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { closeUserMenu(); btn.focus(); } });
+  document.getElementById('menuLogoutBtn')?.addEventListener('click', () => { closeUserMenu(); document.getElementById('sidebarLogoutBtn').click(); });
+  document.getElementById('pwaInstallBtn')?.addEventListener('click', closeUserMenu);
 }
 
 function navigateToView(viewName) {
+  if (!document.getElementById(`view-${viewName}`)) viewName = 'dashboard';
   AppState.activeView = viewName;
+  const group = groupOf(viewName);
+  lastSubView[group] = viewName;
+  try { localStorage.setItem('lifecare_subviews', JSON.stringify(lastSubView)); } catch (e) { /* bỏ qua */ }
   document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
-  document.querySelectorAll('.sidebar-nav .nav-link').forEach(link => {
-    link.classList.toggle('active', link.getAttribute('data-view') === viewName);
+  document.querySelectorAll('.sidebar-nav .nav-link, .bottom-nav .bn-item').forEach(link => {
+    const on = link.getAttribute('data-nav') === group;
+    link.classList.toggle('active', on);
+    if (on) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   });
 
   const target = document.getElementById(`view-${viewName}`);
   if (target) target.classList.add('active');
+  renderSubtabs(viewName);
+  document.getElementById('pageTitle').innerText = viewTitle(viewName);
+  // Mở trang mới luôn ở đầu trang (cuộn lại sau khi trang vẽ xong, vì nội dung đổi chiều cao)
+  const toTop = () => window.scrollTo(0, 0);
+  toTop();
+  requestAnimationFrame(toTop);
 
-  // Title update
-  const titles = {
-    dashboard: t('navDashboard'),
-    planner: t('navPlanner'),
-    routine: t('navRoutine'),
-    goals: t('navGoals'),
-    physical: t('navPhysical'),
-    mental: t('navMental'),
-    timeline: t('navTimeline'),
-    statistics: t('navStatistics'),
-    settings: t('navSettings')
-  };
-  document.getElementById('pageTitle').innerText = titles[viewName] || 'LifeCare';
-
-  if (viewName === 'dashboard') loadDashboard();
-  else if (viewName === 'planner') loadPlanner();
-  else if (viewName === 'routine') loadRoutine();
-  else if (viewName === 'goals') loadGoals();
-  else if (viewName === 'physical') loadPhysicalHealth();
-  else if (viewName === 'mental') loadMentalHealth();
-  else if (viewName === 'timeline') loadTimeline('30days');
-  else if (viewName === 'statistics') loadStatistics();
-  else if (viewName === 'settings') loadSettings();
+  let loading = null;
+  if (viewName === 'dashboard') loading = loadDashboard();
+  else if (viewName === 'planner') loading = loadPlanner();
+  else if (viewName === 'routine') loading = loadRoutine();
+  else if (viewName === 'goals') loading = loadGoals();
+  else if (viewName === 'physical') loading = loadPhysicalHealth();
+  else if (viewName === 'mental') loading = loadMentalHealth();
+  else if (viewName === 'timeline') loading = loadTimeline('30days');
+  else if (viewName === 'statistics') loading = loadStatistics();
+  else if (viewName === 'settings') loading = loadSettings();
+  // Tải xong: về đầu trang lần nữa, trừ khi người dùng đã tự cuộn trong lúc chờ
+  let userScrolled = false;
+  const markUser = () => { userScrolled = true; };
+  window.addEventListener('touchmove', markUser, { once: true, passive: true });
+  window.addEventListener('wheel', markUser, { once: true, passive: true });
+  if (loading && typeof loading.then === 'function') {
+    loading.then(() => { if (AppState.activeView === viewName && !userScrolled) toTop(); }).catch(() => {});
+  }
 }
 
 function updateUserUI() {
@@ -380,8 +440,14 @@ function updateUserUI() {
   document.getElementById('sidebarUserEmail').innerText = AppState.user.is_guest
     ? L('Tài khoản khách · không lưu', 'Guest · not saved')
     : AppState.user.email;
+  const menuName = document.getElementById('menuUserName');
+  if (menuName) menuName.innerText = AppState.user.full_name;
+  const menuEmail = document.getElementById('menuUserEmail');
+  if (menuEmail) menuEmail.innerText = document.getElementById('sidebarUserEmail').innerText;
   if (AppState.user.avatar) {
     document.getElementById('sidebarAvatar').src = AppState.user.avatar;
+    const head = document.getElementById('headerAvatar');
+    if (head) head.src = AppState.user.avatar;
   }
 }
 
@@ -729,7 +795,7 @@ function bindProactiveBanner() {
   const closeRapid = () => { rapidModal.classList.remove('active'); };
 
   document.getElementById('startRapidCheckinBtn').addEventListener('click', openRapid);
-  document.getElementById('btnQuickCheckin').addEventListener('click', openRapid);
+  document.getElementById('btnDashUpdateCheckin')?.addEventListener('click', openRapid);
   document.getElementById('dismissProactiveBtn').addEventListener('click', () => {
     document.getElementById('proactiveBanner').style.display = 'none';
   });

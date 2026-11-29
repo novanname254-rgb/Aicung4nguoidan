@@ -1611,8 +1611,8 @@ body.rw-dragging, body.rw-dragging * { cursor: grabbing !important; user-select:
   .page-title { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .header-left { min-width: 0; flex: 1; }
   .header-right { gap: 6px; flex-shrink: 0; }
-  #pwaInstallBtn span, #openAiDrawerBtn span { display: none; }
-  #pwaInstallBtn, #openAiDrawerBtn { padding: 0 10px; }
+  #openAiDrawerBtn span { display: none; }
+  #openAiDrawerBtn { padding: 0 10px; }
   .lang-btn #currentLangText { display: none; }
 }
 
@@ -2213,3 +2213,139 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 .ai-memory-list li span { flex: 1; min-width: 0; }
 .ai-memory-list li:hover { background: var(--bg-subtle); }
 .ai-memory-clear { margin-top: 6px; border: 0; background: transparent; color: var(--bad); font: inherit; font-size: 0.78rem; cursor: pointer; padding: 4px 0; }
+
+/* ==========================================================
+   Bố cục mới: 5 mục chính, tab con, menu tài khoản, thanh dưới cùng (điện thoại)
+   ========================================================== */
+:root { --bottom-nav-h: 64px; --safe-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* Tab con trong một mục (Lịch, Sức khoẻ, Báo cáo) */
+.view-subtabs {
+  display: flex; gap: 4px; padding: 4px; margin: 0 0 18px; width: fit-content; max-width: 100%;
+  background: var(--bg-subtle); border-radius: var(--radius-full); overflow-x: auto; scrollbar-width: none;
+}
+.view-subtabs[hidden] { display: none; }
+.view-subtabs::-webkit-scrollbar { display: none; }
+.subtab {
+  flex: 0 0 auto; min-height: 38px; padding: 0 18px; border: 0; border-radius: var(--radius-full); cursor: pointer;
+  background: transparent; color: var(--text-muted); font: inherit; font-size: 0.88rem; font-weight: 600; white-space: nowrap;
+}
+.subtab:hover { color: var(--text-heading); }
+.subtab.active { background: var(--bg-card); color: var(--primary); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+.subtab:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+
+/* Menu tài khoản */
+.user-menu-wrap { position: relative; }
+.user-menu-btn { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; display: flex; }
+.user-menu-btn .user-avatar { width: 36px; height: 36px; }
+.user-menu-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.user-menu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 120; width: 250px; padding: 6px;
+  background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
+}
+.user-menu[hidden] { display: none; }
+.user-menu-head { padding: 8px 10px 10px; border-bottom: 1px solid var(--border-color); margin-bottom: 4px; min-width: 0; }
+.user-menu-head .name { font-weight: 700; color: var(--text-heading); font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu-head .email { font-size: 0.76rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu-item {
+  width: 100%; min-height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 10px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-main); font: inherit; font-size: 0.88rem; cursor: pointer; text-align: left;
+}
+.user-menu-item:hover, .user-menu-item:focus-visible { background: var(--bg-subtle); outline: none; }
+.user-menu-item.danger { color: var(--bad); }
+.umi-icon { width: 20px; display: inline-flex; justify-content: center; }
+.umi-label { flex: 1; }
+.umi-value { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+
+/* Trang Hôm nay: thẻ thân & tâm */
+.bm-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+/* Thanh dưới cùng: chỉ hiện trên điện thoại */
+.bottom-nav { display: none; }
+
+@media (max-width: 768px) {
+  .sidebar { display: none; }
+  .main-wrapper { margin-left: 0; }
+  .top-header { height: 56px; padding: 0 12px; }
+  .page-title { font-size: 1.05rem; }
+  .header-right { gap: 6px; }
+  /* Nút chính chỉ còn biểu tượng */
+  .header-right .btn-create { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+  .header-right .btn-create span, #openAiDrawerBtn span { display: none; }
+  #openAiDrawerBtn { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+  .header-right .btn-icon { width: 40px; height: 40px; }
+
+  .page-content { padding: 14px 12px calc(var(--bottom-nav-h) + var(--safe-bottom) + 20px); }
+  .view-subtabs { width: 100%; }
+  .subtab { flex: 1 0 auto; }
+
+  .bottom-nav {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
+    height: calc(var(--bottom-nav-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom);
+    background: var(--bg-card); border-top: 1px solid var(--border-color);
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.05);
+  }
+  .bn-item {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 0; background: none; cursor: pointer; color: var(--text-muted); font: inherit; font-size: 0.7rem; font-weight: 600;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bn-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bn-item.active { color: var(--primary); }
+  .bn-item.active svg { transform: translateY(-1px); }
+  .bn-item:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; border-radius: 12px; }
+
+  /* Không bị thanh dưới che */
+  .toast-container { left: 12px; right: 12px; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 12px); }
+  .reminder-stack { bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 12px); }
+  .ai-chat-drawer { left: 8px; right: 8px; top: 64px; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 8px); height: auto; }
+
+  /* Ô nhập 16px: iPhone không tự phóng to khi chạm vào */
+  input.form-control, select.form-control, textarea.form-control, .ai-chat-input-bar input { font-size: 16px; }
+}
+
+/* Lịch: thanh công cụ */
+.planner-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.planner-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.planner-filters input { width: 200px; padding: 6px 12px; }
+.planner-filters select { width: 150px; padding: 6px 10px; }
+@media (max-width: 768px) {
+  .calendar-controls { flex-direction: column; align-items: stretch; gap: 10px; }
+  .planner-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .planner-actions .calendar-view-tabs { grid-column: 1 / -1; display: flex; }
+  .planner-actions .calendar-view-tabs .view-tab-btn { flex: 1; }
+  .planner-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .planner-filters input { grid-column: 1 / -1; width: 100%; }
+  .planner-filters select { width: 100%; min-width: 0; }
+  .cal-nav { flex-wrap: wrap; gap: 8px; }
+  .guest-banner { padding: 8px 12px; font-size: 0.8rem; gap: 8px; flex-wrap: nowrap; }
+  .guest-banner .btn { flex-shrink: 0; white-space: nowrap; }
+}
+
+/* Khung chat AI trên điện thoại: tiêu đề một dòng */
+@media (max-width: 768px) {
+  .ai-header { padding: 10px 12px; }
+  .ai-header h4 { font-size: 0.92rem; white-space: nowrap; overflow: hidden; }
+  .ai-header h4 span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .ai-header-text { flex: 1; }
+}
+
+/* Báo cáo: bộ lọc ngày */
+.stats-filter { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.stats-date { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: 0.85rem; }
+.stats-date input { width: 170px; padding: 6px 10px; }
+@media (max-width: 768px) {
+  .stats-filter { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stats-date input { width: 100%; min-width: 0; }
+  .stats-filter .btn { width: 100%; }
+}
+
+/* Điện thoại: không để ô nhập / nút đẩy tràn ngang */
+@media (max-width: 768px) {
+  .planner-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .planner-actions .btn { min-width: 0; white-space: normal; line-height: 1.25; padding: 10px 12px; }
+  .planner-filters, .stats-filter { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .planner-filters > *, .stats-filter > *, .stats-date input { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .calendar-controls > * { min-width: 0; }
+  .main-wrapper { overflow-x: clip; }
+}
