@@ -2108,3 +2108,4 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 [data-theme="dark"] .badge-personal { background: color-mix(in srgb, var(--cat-personal) 22%, var(--bg-card)); color: #E9D5FF; }
 [data-theme="dark"] .badge-rest { background: color-mix(in srgb, var(--cat-rest) 22%, var(--bg-card)); color: #BAE6FD; }
 [data-theme="dark"] .badge-other { background: color-mix(in srgb, var(--cat-other) 22%, var(--bg-card)); color: #E2E8F0; }
+.feasibility.lvl-impossible { background: var(--bad-bg); color: var(--bad); }
