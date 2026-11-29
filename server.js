@@ -10,6 +10,7 @@ const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSe
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
 const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require('./server/llm-assistant');
 const { checkGoal } = require('./server/goal-check');
+const Conv = require('./server/conversations');
 
 /**
  * Chặn mục tiêu / công việc phi thực tế ở mọi nơi tạo hoặc sửa (không chỉ trong khung chat AI).
@@ -181,7 +182,7 @@ async function handleRequest(req, res) {
 async function migrateGuestData(guest, newUserId) {
   const db = getDb();
   const tables = ['user_settings', 'goals', 'tasks', 'progress_logs', 'routine_blocks', 'disruptions',
-    'health_checkins', 'mood_checkins', 'notifications', 'ai_chats'];
+    'health_checkins', 'mood_checkins', 'notifications', 'ai_conversations', 'ai_chats', 'ai_memories'];
   await db.prepare('DELETE FROM sessions WHERE user_id = ?').run(guest.id);
   await db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(guest.id);
   for (const t of tables) {
@@ -1105,13 +1106,55 @@ async function routeRequest(req, res) {
       }
 
       // Feature #2: AI Wellness Assistant Chat
-      // GET /api/ai/messages - retrieve chat history
+      // GET /api/ai/messages?conversation_id=… - tin nhắn của một phiên chat
       if (pathname === '/api/ai/messages' && method === 'GET') {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const conv = await Conv.getConversation(db, user.id, parsedUrl.query.conversation_id);
+        if (!conv) return sendJSON(res, 404, { success: false, message: 'Không tìm thấy phiên chat.' });
+        return sendJSON(res, 200, { success: true, conversation: conv, messages: await Conv.listMessages(db, user.id, conv.id) });
+      }
 
-        const history = await db.prepare('SELECT id, role, message, created_at FROM ai_chats WHERE user_id = ? ORDER BY created_at ASC LIMIT 50').all(user.id);
-        return sendJSON(res, 200, { success: true, messages: history });
+      // Phiên chat: GET /api/ai/conversations[?q=tìm] · POST (tạo) · PATCH /:id {title} · DELETE /:id
+      if (pathname === '/api/ai/conversations' || pathname.startsWith('/api/ai/conversations/')) {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const id = decodeURIComponent(pathname.slice('/api/ai/conversations/'.length) || '');
+        if (pathname === '/api/ai/conversations' && method === 'GET') {
+          const q = String(parsedUrl.query.q || '').slice(0, 100);
+          return sendJSON(res, 200, { success: true, conversations: await Conv.listConversations(db, user.id, q) });
+        }
+        if (pathname === '/api/ai/conversations' && method === 'POST') {
+          const body = await parseBody(req);
+          return sendJSON(res, 200, { success: true, conversation: await Conv.createConversation(db, user.id, body.title) });
+        }
+        const conv = id && await Conv.getConversation(db, user.id, id);
+        if (!conv) return sendJSON(res, 404, { success: false, message: 'Không tìm thấy phiên chat.' });
+        if (method === 'PATCH') {
+          const body = await parseBody(req);
+          if (!String(body.title || '').trim()) return sendJSON(res, 400, { success: false, message: 'Tên phiên chat không được để trống.' });
+          return sendJSON(res, 200, { success: true, title: await Conv.renameConversation(db, user.id, conv.id, body.title) });
+        }
+        if (method === 'DELETE') {
+          await Conv.deleteConversation(db, user.id, conv.id);
+          return sendJSON(res, 200, { success: true });
+        }
+        return sendJSON(res, 405, { success: false, message: 'Method not allowed.' });
+      }
+
+      // Điều AI ghi nhớ về người dùng (dùng chung mọi phiên): GET /api/ai/memory · DELETE /api/ai/memory[/:id]
+      if (pathname === '/api/ai/memory' || pathname.startsWith('/api/ai/memory/')) {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        if (pathname === '/api/ai/memory' && method === 'GET') {
+          return sendJSON(res, 200, { success: true, memories: await Conv.listMemories(db, user.id) });
+        }
+        if (method === 'DELETE') {
+          const id = decodeURIComponent(pathname.slice('/api/ai/memory/'.length) || '');
+          await Conv.deleteMemory(db, user.id, id || null);
+          return sendJSON(res, 200, { success: true, memories: await Conv.listMemories(db, user.id) });
+        }
+        return sendJSON(res, 405, { success: false, message: 'Method not allowed.' });
       }
 
       // POST /api/ai/chat - send prompt to assistant
@@ -1144,9 +1187,18 @@ async function routeRequest(req, res) {
         const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
         const historySince = body.history_since === 'now' ? now
           : typeof body.history_since === 'string' && ISO_RE.test(body.history_since) ? body.history_since : null;
+        // Phiên chat: màn hình "Tạo lịch trình" dùng phiên riêng 'create' (không hiện trong danh sách);
+        // khung chat ✨ gửi conversation_id, chưa có (hoặc phiên đã bị xoá) thì tạo phiên mới đặt tên theo câu đầu.
+        let conversation = null;
+        let conversationId = Conv.CREATE_CONV;
+        if (intent !== 'create_schedule') {
+          conversation = await Conv.getConversation(db, user.id, body.conversation_id);
+          if (!conversation) { conversation = await Conv.createConversation(db, user.id, userMessage); conversation.isNew = true; }
+          conversationId = conversation.id;
+        }
         const userChatId = 'chat_' + crypto.randomUUID();
-        await db.prepare('INSERT INTO ai_chats (id, user_id, role, message, created_at) VALUES (?, ?, ?, ?, ?)').run(
-          userChatId, user.id, 'user', userMessage, now
+        await db.prepare('INSERT INTO ai_chats (id, user_id, role, message, created_at, conversation_id) VALUES (?, ?, ?, ?, ?, ?)').run(
+          userChatId, user.id, 'user', userMessage, now, conversationId
         );
 
         // Khủng hoảng / tự hại: luôn trả lời ngay bằng thông tin hỗ trợ khẩn cấp, không qua LLM.
@@ -1198,7 +1250,7 @@ async function routeRequest(req, res) {
 
         if (!aiResult && isLLMConfigured()) {
           // Trợ lý LLM (Groq): đọc dữ liệu của người dùng và tự thêm / sửa / xoá việc trong lịch.
-          aiResult = await generateLLMReply(db, user, userMessage, { mode, language, intent, tz, draftTasks: Array.isArray(body.draft) ? body.draft : null, historySince });
+          aiResult = await generateLLMReply(db, user, userMessage, { mode, language, intent, tz, draftTasks: Array.isArray(body.draft) ? body.draft : null, historySince, conversationId });
         } else if (!aiResult) {
           // Chưa cấu hình GROQ_API_KEY: dùng bộ luật cũ.
           const recentHealth = await db.prepare('SELECT * FROM health_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 7').all(user.id);
@@ -1213,9 +1265,15 @@ async function routeRequest(req, res) {
           await db.prepare('DELETE FROM ai_chats WHERE id = ? AND user_id = ?').run(userChatId, user.id);
         } else {
           const aiChatId = 'chat_' + crypto.randomUUID();
-          await db.prepare('INSERT INTO ai_chats (id, user_id, role, message, created_at) VALUES (?, ?, ?, ?, ?)').run(
-            aiChatId, user.id, 'assistant', aiResult.reply, new Date().toISOString()
+          await db.prepare('INSERT INTO ai_chats (id, user_id, role, message, created_at, conversation_id) VALUES (?, ?, ?, ?, ?, ?)').run(
+            aiChatId, user.id, 'assistant', aiResult.reply, new Date().toISOString(), conversationId
           );
+          if (conversation) await Conv.touchConversation(db, user.id, conversation.id);
+        }
+        // Lỗi ở câu đầu của phiên vừa tạo: bỏ phiên rỗng
+        if (aiResult.type === 'error' && conversation && conversation.isNew) {
+          const left = await db.prepare('SELECT COUNT(*) AS n FROM ai_chats WHERE user_id = ? AND conversation_id = ?').get(user.id, conversation.id);
+          if (!left.n) { await Conv.deleteConversation(db, user.id, conversation.id); conversation = null; }
         }
 
         return sendJSON(res, 200, {
@@ -1228,6 +1286,8 @@ async function routeRequest(req, res) {
           form: aiResult.form || null,           // phiếu cần hiện trong khung chat: routine | focus | goal
           goalCheck: aiResult.goalCheck || null, // mục tiêu không thực tế: { level, message, suggestions }
           historySince,
+          conversation: conversation ? { id: conversation.id, title: conversation.title } : null,
+          memoryChanged: Boolean(aiResult.memoryChanged),
           llm: isLLMConfigured(),
           provider: aiResult.provider || null, // groq | gemini (gemini = Groq lỗi, đã chuyển sang dự phòng)
           retryable: Boolean(aiResult.retryable)
@@ -1452,7 +1512,8 @@ async function routeRequest(req, res) {
           routine_blocks: routineBlocks,
           disruptions,
           health_checkins: health,
-          mood_checkins: mood
+          mood_checkins: mood,
+          ai_memories: await Conv.listMemories(db, user.id)
         };
 
         res.writeHead(200, {

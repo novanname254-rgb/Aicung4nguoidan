@@ -29,7 +29,9 @@ const ENCRYPTED_COLUMNS = {
     'exercise_status', 'exercise_type', 'exercise_duration', 'meals_summary', 'water_ml', 'discomfort', 'notes'],
   mood_checkins: ['checkin_date', 'mood', 'emoji', 'stress_level', 'motivation_level', 'connected_score',
     'relaxed_score', 'anxiety_score', 'emotional_notes', 'journal_entry'],
-  ai_chats: ['message']
+  ai_chats: ['message'],
+  ai_conversations: ['title'],
+  ai_memories: ['fact']
 };
 
 let _key = null;

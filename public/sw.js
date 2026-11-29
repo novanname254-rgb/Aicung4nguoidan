@@ -1,14 +1,15 @@
-const CACHE_NAME = 'lifecare-cache-v29';
+const CACHE_NAME = 'lifecare-cache-v30';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/css/style.css?v=20261129l',
-  '/js/i18n.js?v=20261129l',
-  '/js/i18n-auto.js?v=20261129l',
-  '/js/app.js?v=20261129l',
-  '/js/planning-ui.js?v=20261129l',
-  '/js/chat-forms.js?v=20261129l',
-  '/js/create-studio.js?v=20261129l',
+  '/css/style.css?v=20261129n',
+  '/js/i18n.js?v=20261129n',
+  '/js/i18n-auto.js?v=20261129n',
+  '/js/app.js?v=20261129n',
+  '/js/planning-ui.js?v=20261129n',
+  '/js/chat-forms.js?v=20261129n',
+  '/js/create-studio.js?v=20261129n',
+  '/js/ai-sessions.js?v=20261129n',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg'
