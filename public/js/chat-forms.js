@@ -324,9 +324,19 @@ const ChatForms = (() => {
   }
 
   // ------------------------------------------------------------ mục tiêu
+  // Mục tiêu hay gặp: bấm để điền sẵn rồi sửa tiếp; khác thì tự gõ vào ô bên dưới
+  const GOAL_PRESETS = [
+    ['Ôn thi', 'Exam prep'], ['Học tiếng Anh', 'Learn English'], ['Tập thể dục', 'Exercise'],
+    ['Giảm cân', 'Lose weight'], ['Đọc sách', 'Read more'], ['Học kỹ năng mới', 'New skill']
+  ];
+
   function goalFields(d) {
     const ids = { goal: uid('goal'), cur: uid('cur'), date: uid('date') };
+    const times = Array.isArray(d.focus_times) ? d.focus_times.filter(k => FOCUS[k]) : (FOCUS[d.focus_time] ? [d.focus_time] : []);
     return `
+      <fieldset class="cf-set"><legend>${L('Chọn nhanh, hoặc tự gõ mục tiêu khác ở ô dưới', 'Quick pick, or type your own below')}</legend>
+        <div class="cf-suggest cf-goal-presets">${GOAL_PRESETS.map(g => `<button type="button" class="cf-chip" data-goal="${esc(lbl(g))}">${esc(lbl(g))}</button>`).join('')}</div>
+      </fieldset>
       <label class="cf-field" for="${ids.goal}"><span>${L('Mục tiêu', 'Goal')}</span>
         <input id="${ids.goal}" type="text" name="goal" value="${esc(d.goal || '')}" maxlength="200" required autocomplete="off"
           placeholder="${L('Ví dụ: IELTS 6.5, giảm 3 kg, ôn thi Toán đạt 8', 'E.g. IELTS 6.5, lose 3 kg, pass maths with 8/10')}" /></label>
@@ -339,7 +349,14 @@ const ChatForms = (() => {
         </div>
         <input type="date" name="deadline_date" class="cf-date" id="${ids.date}" aria-label="${L('Ngày hạn chót', 'Deadline date')}" min="${todayLocal()}" hidden />
       </fieldset>
-      <div class="cf-check" role="status" aria-live="polite"></div>`;
+      <fieldset class="cf-set"><legend>${L('Mỗi ngày dành cho mục tiêu này', 'Time a day for this goal')}</legend>
+        ${minutePills('daily_minutes', DAILY, Number(d.daily_minutes || 60), dur, 720)}
+      </fieldset>
+      <fieldset class="cf-set"><legend>${L('Muốn làm vào buổi nào', 'Best time of day')} <em>${L('không bắt buộc', 'optional')}</em></legend>
+        <div class="cf-pills">${pills('focus_times', FOCUS_KEYS.map(k => [k, lbl(FOCUS[k])]), k => times.includes(k), 'checkbox')}</div>
+      </fieldset>
+      <div class="cf-check" role="status" aria-live="polite"></div>
+      <p class="cf-hint">${L('Không có lựa chọn hợp? Cứ nhắn bình thường trong ô chat, ví dụ: "học IELTS 6.5 trong 2 tháng, mỗi tối 45 phút".', 'Nothing fits? Just type in the chat, e.g. "IELTS 6.5 in 2 months, 45 min every evening".')}</p>`;
   }
 
   function readGoal(f) {
@@ -348,12 +365,16 @@ const ChatForms = (() => {
     if (pick === 'custom') deadline = f.get('deadline_date') || '';
     else if (Number(pick) > 0) deadline = addDaysStr(todayLocal(), Number(pick));
     const label = pick === 'custom' ? (deadline ? fmtDMY(deadline) : '') : (DEADLINES.find(o => String(o.days) === pick) ? lbl(DEADLINES.find(o => String(o.days) === pick).label) : '');
-    return { goal: String(f.get('goal') || '').trim(), current: String(f.get('current') || '').trim(), deadline, deadlineLabel: label };
+    const daily = Number(f.get('daily_minutes') === 'custom' ? f.get('daily_minutes_custom') : f.get('daily_minutes'));
+    const times = f.getAll('focus_times');
+    return { goal: String(f.get('goal') || '').trim(), current: String(f.get('current') || '').trim(), deadline, deadlineLabel: label, daily_minutes: daily, focus_times: times };
   }
   const goalSummary = v => [
     L(`Mục tiêu: ${v.goal}`, `Goal: ${v.goal}`),
     v.current ? L(`hiện tại: ${v.current}`, `now: ${v.current}`) : '',
-    v.deadline ? L(`hạn ${fmtDMY(v.deadline)}${v.deadlineLabel && !/\d/.test(v.deadlineLabel) ? ` (${v.deadlineLabel})` : ''}`, `due ${v.deadline}`) : L('chưa có hạn', 'no deadline')
+    v.deadline ? L(`hạn ${fmtDMY(v.deadline)}${v.deadlineLabel && !/\d/.test(v.deadlineLabel) ? ` (${v.deadlineLabel})` : ''}`, `due ${v.deadline}`) : L('chưa có hạn', 'no deadline'),
+    v.daily_minutes ? L(`mỗi ngày ${dur(v.daily_minutes)}`, `${dur(v.daily_minutes)} a day`) : '',
+    (v.focus_times || []).length ? L(`vào ${v.focus_times.map(k => lbl(FOCUS[k]).toLowerCase()).join(', ')}`, `in the ${v.focus_times.map(k => lbl(FOCUS[k]).toLowerCase()).join(', ')}`) : ''
   ].filter(Boolean).join('; ');
 
   // ------------------------------------------------------------ dựng phiếu
@@ -402,12 +423,12 @@ const ChatForms = (() => {
       update();
     }
 
-    if (kind === 'focus') {
+    if (kind === 'focus' || kind === 'goal') {
       // Chọn "Khác" thì hiện ô nhập số phút
       form.addEventListener('change', e => {
         const name = e.target.name;
         // sửa tay khung giờ riêng: bỏ các khung giờ thêm đã đọc từ câu chat
-        if (name === 'window_start' || name === 'window_end') form.querySelector('[name="extra_windows"]').value = '[]';
+        if (name === 'window_start' || name === 'window_end') { const x = form.querySelector('[name="extra_windows"]'); if (x) x.value = '[]'; }
         if (name !== 'focus_minutes' && name !== 'daily_minutes') return;
         const box = form.querySelector(`[name="${name}_custom"]`).closest('.cf-custom');
         const num = box.querySelector('input');
@@ -448,6 +469,12 @@ const ChatForms = (() => {
           } catch (e) { /* mất mạng: để máy chủ kiểm tra lại khi gửi */ }
         }, delay);
       };
+      form.querySelectorAll('[data-goal]').forEach(b => b.addEventListener('click', () => {
+        goalInput.value = b.dataset.goal + ' ';
+        goalInput.focus();
+        goalInput.setSelectionRange(goalInput.value.length, goalInput.value.length);
+        runCheck();
+      }));
       form.addEventListener('input', () => runCheck());
       form.addEventListener('change', e => {
         if (e.target.name === 'deadline_days') {
@@ -480,6 +507,7 @@ const ChatForms = (() => {
         v = readGoal(f);
         if (v.goal.length < 3) return showError(L('Viết mục tiêu của bạn, ví dụ "IELTS 6.5".', 'Write your goal, e.g. “IELTS 6.5”.'));
         if (f.get('deadline_days') === 'custom' && !v.deadline) return showError(L('Chọn ngày hạn chót.', 'Pick the deadline date.'));
+        if (!(v.daily_minutes >= 10 && v.daily_minutes <= 720)) return showError(L('Thời gian mỗi ngày nhập từ 10 đến 720 phút.', 'Time a day should be 10 to 720 minutes.'));
         if (!goalState.ok) return showError(L('Mục tiêu này không có trong thang điểm. Chọn một gợi ý ở trên hoặc sửa lại.', 'That target isn’t on the scale. Pick a suggestion above or edit it.'));
         summary = goalSummary(v);
       }
@@ -514,18 +542,26 @@ const ChatForms = (() => {
    * - routine / focus: lưu vào tài khoản; continueChat = true thì gửi tóm tắt cho AI để AI làm tiếp.
    * - goal: gửi mục tiêu đã kiểm tra cho AI để chia thành việc cụ thể.
    */
-  async function showInDrawer(kind, { lead, continueChat = true } = {}) {
+  async function showInDrawer(kind, { lead, continueChat = true, values = {} } = {}) {
     const area = document.getElementById('aiChatMessages');
     if (!area) return null;
-    const intake = kind === 'goal' ? {} : await loadIntake();
+    const saved = await loadIntake();
+    const intake = kind === 'goal'
+      ? { daily_minutes: saved.daily_minutes, focus_times: saved.focus_times, focus_time: saved.focus_time, ...values }
+      : saved;
     area.querySelectorAll('.chat-msg.has-form').forEach(b => b.remove()); // chỉ một phiếu mở cùng lúc (xoá sau khi chờ mạng)
     const bubble = document.createElement('div');
     bubble.className = 'chat-msg assistant has-form';
+    bubble.dataset.form = kind;
     const form = build(kind, {
       values: intake,
       lead,
       onSubmit: async (v, summary) => {
         if (kind === 'goal') {
+          // nhớ thời gian mỗi ngày / buổi đã chọn cho lần sau (lỗi mạng thì bỏ qua, vẫn gửi mục tiêu)
+          const patch = { daily_minutes: v.daily_minutes };
+          if (v.focus_times.length) Object.assign(patch, { focus_times: v.focus_times, focus_time: v.focus_times[0] });
+          try { await saveIntake(patch); } catch (e) { /* bỏ qua */ }
           bubble.remove();
           sendAiMessage(`${summary}. ${L('Kiểm tra mục tiêu có vừa sức không, rồi chia thành việc cụ thể và xếp vào giờ trống giúp mình.', 'Check it is realistic, then break it into tasks and place them in my free time.')}`, { intent: 'goal_breakdown' });
           return;

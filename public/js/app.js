@@ -1477,13 +1477,59 @@ function bindAiChat() {
     });
   });
 
+  // Nút "+ Mục tiêu mới": mở phiếu có sẵn lựa chọn (vẫn có thể nhắn tự do)
+  document.getElementById('aiNewGoalBtn')?.addEventListener('click', () => {
+    if (typeof ChatForms === 'undefined') return;
+    appendChatBubble('assistant', GOAL_FORM_LEAD());
+    ChatForms.showInDrawer('goal', { lead: false });
+  });
+
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const userMsg = input.value.trim();
     if (!userMsg) return;
     input.value = '';
-    sendAiMessage(userMsg);
+    const area = document.getElementById('aiChatMessages');
+    const openGoal = area && area.querySelector('.chat-msg.has-form[data-form="goal"]');
+    // Đang mở phiếu mục tiêu mà người dùng gõ luôn câu trả lời: dùng câu gõ, bỏ phiếu
+    if (openGoal && !/\?\s*$/.test(userMsg)) {
+      openGoal.remove();
+      sendAiMessage(userMsg, { intent: 'goal_breakdown' });
+      return;
+    }
+    const want = newGoalRequest(userMsg);
+    // Chỉ nói "muốn tạo lịch / mục tiêu mới" mà chưa nói mục tiêu gì: hiện phiếu ngay, không cần chờ AI
+    if (want && !want.goal && typeof ChatForms !== 'undefined') {
+      appendChatBubble('user', userMsg);
+      appendChatBubble('assistant', GOAL_FORM_LEAD());
+      ChatForms.showInDrawer('goal', { lead: false });
+      document.getElementById('aiChatDrawer')?.classList.add('active');
+      return;
+    }
+    sendAiMessage(userMsg, { offerGoalForm: want });
   });
+}
+
+const GOAL_FORM_LEAD = () => L(
+  'Bạn chọn nhanh ở phiếu dưới, chỗ nào không có thì tự điền vào ô. Hoặc cứ nhắn bình thường, ví dụ "học IELTS 6.5 trong 2 tháng, mỗi tối 45 phút".',
+  'Pick from the form below and type anything that isn’t listed. Or just message me, e.g. "IELTS 6.5 in 2 months, 45 min every evening".'
+);
+
+/**
+ * Câu nhắn có phải "tạo / thêm lịch trình, mục tiêu, kế hoạch mới" không.
+ * Trả về null nếu không; { goal } là phần mục tiêu đã nói (rỗng nếu chưa nói).
+ */
+function newGoalRequest(text) {
+  const t = String(text || '').trim();
+  if (t.length > 160 || /\?\s*$/.test(t)) return null;
+  const re = /(?:(?:tôi|mình|em|tớ|tui)\s+)?(?:muốn|cần|giúp(?:\s+(?:tôi|mình|em))?|hãy)?\s*(?:tạo|thêm|lập|lên|làm|đặt|xây dựng|create|add|make|set|plan)\s+(?:(?:một|1|cái|a|new)\s+){0,2}(?:lịch trình|lịch|kế hoạch|mục tiêu|schedule|plan|goal)(?:\s+(?:mới|new))?/i;
+  const m = t.match(re);
+  if (!m) return null;
+  const goal = (t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length))
+    .replace(/^[\s,.:;-]*(?:cho|để|về|for|to)?\s*/i, '')
+    .replace(/(?:\s+(?:giúp|cho)\s+(?:tôi|mình|em)|\s+(?:nhé|nha|nhá|đi|với|please)|[.!,\s])+$/i, '')
+    .trim();
+  return { goal: goal.length >= 3 ? goal : '' };
 }
 
 /**
@@ -1491,7 +1537,7 @@ function bindAiChat() {
  * intent: daily_adjust | disruption | goal_breakdown | allocate_free_time | behind_schedule
  */
 let aiBusy = false;
-async function sendAiMessage(userMsg, { intent = null } = {}) {
+async function sendAiMessage(userMsg, { intent = null, offerGoalForm = null } = {}) {
   const drawer = document.getElementById('aiChatDrawer');
   const msgArea = document.getElementById('aiChatMessages');
   drawer.classList.add('active');
@@ -1514,6 +1560,10 @@ async function sendAiMessage(userMsg, { intent = null } = {}) {
 
     // AI cần giờ giấc / thói quen / mục tiêu: hiện phiếu ngay trong khung chat thay vì bắt người dùng gõ
     if (res.form && typeof ChatForms !== 'undefined') ChatForms.showInDrawer(res.form, { lead: false });
+    // Người dùng muốn tạo mục tiêu / lịch mới nhưng AI chưa xếp được việc nào: kèm phiếu điền nhanh (đã điền sẵn mục tiêu)
+    else if (offerGoalForm && res.type !== 'error' && !(res.tasksChanged && Object.values(res.tasksChanged).some(Boolean)) && typeof ChatForms !== 'undefined') {
+      ChatForms.showInDrawer('goal', { lead: L('Hoặc điền nhanh ở đây:', 'Or fill this in quickly:'), values: { goal: offerGoalForm.goal } });
+    }
 
     // Mục tiêu không thực tế: gợi ý mục tiêu vừa sức, bấm là gửi lại
     if (res.goalCheck && res.goalCheck.suggestions && res.goalCheck.suggestions.length) {
