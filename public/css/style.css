@@ -1611,8 +1611,6 @@ body.rw-dragging, body.rw-dragging * { cursor: grabbing !important; user-select:
   .page-title { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .header-left { min-width: 0; flex: 1; }
   .header-right { gap: 6px; flex-shrink: 0; }
-  #openAiDrawerBtn span { display: none; }
-  #openAiDrawerBtn { padding: 0 10px; }
   .lang-btn #currentLangText { display: none; }
 }
 
@@ -2271,8 +2269,7 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
   .header-right { gap: 6px; }
   /* Nút chính chỉ còn biểu tượng */
   .header-right .btn-create { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
-  .header-right .btn-create span, #openAiDrawerBtn span { display: none; }
-  #openAiDrawerBtn { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+  .header-right .btn-create span { display: none; }
   .header-right .btn-icon { width: 40px; height: 40px; }
 
   .page-content { padding: 14px 12px calc(var(--bottom-nav-h) + var(--safe-bottom) + 20px); }
@@ -2348,4 +2345,61 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
   .planner-filters > *, .stats-filter > *, .stats-date input { min-width: 0; max-width: 100%; box-sizing: border-box; }
   .calendar-controls > * { min-width: 0; }
   .main-wrapper { overflow-x: clip; }
+}
+
+/* ==========================================================
+   Bong bóng chat trợ lý AI
+   ========================================================== */
+.ai-bubble {
+  position: fixed; z-index: 95; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: none; user-select: none;
+  background: var(--primary); color: #fff;
+  box-shadow: 0 10px 24px -6px color-mix(in srgb, var(--primary) 70%, transparent), 0 2px 6px rgba(0, 0, 0, 0.18);
+  transition: left 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15), top 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15), transform 0.18s ease, opacity 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.ai-bubble.no-anim { transition: transform 0.18s ease, opacity 0.18s ease; }
+.ai-bubble:hover { transform: scale(1.06); }
+.ai-bubble:active, .ai-bubble.dragging { transform: scale(1.12); cursor: grabbing; }
+.ai-bubble:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+.ai-bubble svg { fill: rgba(255, 255, 255, 0.18); pointer-events: none; }
+.ai-bubble.is-hidden { opacity: 0; transform: scale(0.4); pointer-events: none; }
+.ai-bubble.pop { animation: bubblePop 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+@keyframes bubblePop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.ai-bubble-badge {
+  position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--bad, #DC2626); border: 2px solid var(--bg-card);
+}
+.ai-bubble-badge[hidden] { display: none; }
+
+/* Bấm ra ngoài để thu nhỏ */
+.ai-backdrop { position: fixed; inset: 0; z-index: 89; background: rgba(15, 23, 42, 0.18); animation: fadeIn 0.18s ease; }
+.ai-backdrop[hidden] { display: none; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* Khung chat bung ra từ chỗ bong bóng */
+.ai-chat-drawer.pop-in { animation: drawerPop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.1); transform-origin: var(--origin-x, 100%) var(--origin-y, 100%); }
+@keyframes drawerPop { from { opacity: 0; transform: scale(0.15); } to { opacity: 1; transform: scale(1); } }
+.ai-chat-drawer { z-index: 96; }
+
+@media (max-width: 768px) {
+  .ai-backdrop { background: rgba(15, 23, 42, 0.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-bubble, .ai-bubble.pop, .ai-chat-drawer.pop-in, .ai-backdrop { transition: none; animation: none; }
+}
+
+/* Điện thoại: thẻ nhắc việc hiện ở đầu màn hình (như thông báo), không đè bong bóng chat / thanh dưới */
+@media (max-width: 768px) {
+  .reminder-stack, #aiChatDrawer.active ~ #reminderStack { top: calc(56px + 8px); bottom: auto; left: 12px; right: 12px; width: auto; }
+}
+/* Thông báo nhanh: không chặn bấm vào bong bóng / nút bên dưới; điện thoại hiện ở đầu màn hình */
+.toast-container { pointer-events: none; }
+.toast { pointer-events: auto; }
+@media (max-width: 768px) {
+  .toast-container { top: calc(56px + 8px); bottom: auto; }
+}
+/* Điện thoại: khung chat đang mở thì tạm ẩn thẻ nhắc việc (đóng chat là hiện lại), để không che nút của khung chat */
+@media (max-width: 768px) {
+  #aiChatDrawer.active ~ #reminderStack { display: none; }
 }
