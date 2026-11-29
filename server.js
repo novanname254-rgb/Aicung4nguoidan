@@ -1155,11 +1155,18 @@ async function routeRequest(req, res) {
 
         // Mục tiêu vượt thang điểm / quá nhanh (IELTS 10.0, giảm 10 kg trong 2 tuần...): trả lời ngay bằng luật cố định,
         // không để AI tự quyết (model có thể bỏ qua lời dặn trong prompt và vẫn lập lịch).
+        // Chỉ chặn ở lượt lập bản nháp đầu tiên; khi đã có bản nháp / đã áp dụng thì tin nhắn là yêu cầu sửa
+        // ("dời buổi thứ Ba", "mỗi lần 30 phút thôi"), để AI làm theo chứ không bắt kiểm tra lại mục tiêu cũ.
+        // "Quá nhanh" (unrealistic) mà người dùng đã chọn "Vẫn giữ" (accept_unrealistic) thì cho qua;
+        // tin nhắn thường chỉ chặn mục tiêu bất khả thi, còn lại để AI tự cân nhắc theo phần Realism.
         const plan = body.plan && typeof body.plan === 'object' ? body.plan : {};
-        if (!aiResult) {
+        const isCreate = intent === 'create_schedule';
+        const firstDraft = isCreate && !(Array.isArray(body.draft) && body.draft.length);
+        if (!aiResult && (firstDraft || !isCreate)) {
           const today = P.localNow(tz).date;
-          const goalText = intent === 'create_schedule' ? (plan.goal || userMessage) : userMessage;
-          const check = checkGoal({ text: goalText, current: plan.current || '', deadline: intent === 'create_schedule' ? plan.deadline : '', today, language });
+          const goalText = isCreate ? (plan.goal || userMessage) : userMessage;
+          let check = checkGoal({ text: goalText, current: plan.current || '', deadline: isCreate ? plan.deadline : '', today, language });
+          if (check && check.level === 'unrealistic' && (!isCreate || plan.accept_unrealistic)) check = null;
           if (check) {
             aiResult = {
               reply: check.message, type: 'goal_check', goalCheck: check,
@@ -1169,6 +1176,15 @@ async function routeRequest(req, res) {
         }
 
         // Màn hình "Tạo lịch trình" khi chưa cấu hình AI: lập bản nháp đơn giản.
+        // Đã có bản nháp mà chưa có AI: không lập lại từ đầu, giữ nguyên bản nháp.
+        if (!aiResult && isCreate && !firstDraft && !isLLMConfigured()) {
+          aiResult = {
+            reply: language === 'en'
+              ? 'Without the AI I can’t edit the draft from a message. Apply it, then drag sessions in the timetable to adjust.'
+              : 'Chưa bật AI nên mình chưa sửa bản nháp theo tin nhắn được. Bạn áp dụng rồi kéo thả các buổi trong Thời gian biểu để chỉnh nhé.',
+            type: 'local', draftTasks: body.draft
+          };
+        }
         if (!aiResult && intent === 'create_schedule' && !isLLMConfigured()) {
           const draftTasks = await P.simpleDraft(db, user, plan, tz);
           aiResult = {

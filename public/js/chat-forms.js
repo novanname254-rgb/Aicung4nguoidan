@@ -107,6 +107,59 @@ const ChatForms = (() => {
     return { wake: f.get('wake'), sleep: f.get('sleep'), busy_start: okBusy ? bs : null, busy_end: okBusy ? be : null, busy_days: okBusy ? f.getAll('days') : [] };
   }
 
+  /**
+   * Hiểu câu gõ tay về giờ giấc, VD "dậy 6h, ngủ 23h, học 7h-11h30 T2-T6", "ngủ lúc 11h đêm, đi làm 8h đến 5h chiều".
+   * Trả về các trường đọc được (có thể rỗng).
+   */
+  function parseRoutineText(raw) {
+    const text = ' ' + String(raw || '').toLowerCase().replace(/ngủ dậy/g, 'dậy') + ' ';
+    const T = '(\\d{1,2})(?:\\s*(?:giờ|h|g|:)\\s*(\\d{2})?)?(\\s*(?:sáng|trưa|chiều|tối|đêm|khuya|am|pm))?';
+    const hm = (h, m, part, kind) => {
+      let H = Number(h);
+      const M = Number(m || 0);
+      if (part && /chiều|tối|pm/.test(part) && H < 12) H += 12;
+      if (kind === 'sleep' && H >= 7 && H < 12 && !/sáng|am/.test(part || '')) H += 12; // "ngủ 11h (đêm)" = 23:00
+      if (H > 23 || M > 59) return null;
+      return `${String(H).padStart(2, '0')}:${String(M).padStart(2, '0')}`;
+    };
+    const out = {};
+    let m = text.match(new RegExp(`(?:dậy|thức)[^\\d]{0,12}${T}`));
+    if (m) out.wake = hm(m[1], m[2], m[3], 'wake');
+    m = text.match(new RegExp(`(?:ngủ|lên giường)[^\\d]{0,12}${T}`));
+    if (m) out.sleep = hm(m[1], m[2], m[3], 'sleep');
+    m = text.match(new RegExp(`(?:học|làm|bận|ca)[^\\d]{0,15}${T}\\s*(?:-|–|—|đến|tới|to)\\s*${T}`));
+    if (m) {
+      let a = hm(m[1], m[2], m[3]), b = hm(m[4], m[5], m[6]);
+      if (a && b && b <= a && Number(m[4]) < 12) b = hm(Number(m[4]) + 12, m[5]); // "8h đến 5h" = 08:00–17:00
+      if (a && b && b > a) { out.busy_start = a; out.busy_end = b; }
+    }
+    if (/không (đi )?(học|làm|bận)|không có (giờ|lịch) (học|làm)/.test(text)) { out.busy_start = ''; out.busy_end = ''; out.busy_days = []; }
+    if (/t2\s*(-|–|đến|tới)\s*t6|thứ (2|hai)\s*(-|–|đến|tới)\s*(thứ )?(6|sáu)|mon\w*\s*(-|–|to)\s*fri/.test(text)) out.busy_days = DAYS.slice(0, 5);
+    else if (/t2\s*(-|–|đến|tới)\s*t7|thứ (2|hai)\s*(-|–|đến|tới)\s*(thứ )?(7|bảy)|mon\w*\s*(-|–|to)\s*sat/.test(text)) out.busy_days = DAYS.slice(0, 6);
+    else if (/cả tuần|mỗi ngày|hằng ngày|hàng ngày|every day/.test(text) && out.busy_start) out.busy_days = DAYS.slice();
+    Object.keys(out).forEach(k => { if (out[k] === null) delete out[k]; });
+    return out;
+  }
+
+  /** Điền giờ giấc đọc được vào phiếu giờ giấc đang mở. */
+  function fillRoutine(form, p) {
+    ['wake', 'sleep', 'busy_start', 'busy_end'].forEach(k => { if (p[k] !== undefined) form.querySelector(`[name="${k}"]`).value = p[k]; });
+    if (p.busy_days) form.querySelectorAll('[name="days"]').forEach(c => { c.checked = p.busy_days.includes(c.value); });
+    // có giờ bận mà chưa chọn ngày nào: mặc định T2–T6
+    if (p.busy_start && !form.querySelector('[name="days"]:checked')) form.querySelectorAll('[name="days"]').forEach(c => { c.checked = DAYS.slice(0, 5).includes(c.value); });
+    form.dispatchEvent(new Event('change')); // cập nhật dải 24 giờ
+  }
+
+  /** "Bạn là…" gõ tay: học sinh / sinh viên / đi làm / khác. */
+  function parseRole(raw) {
+    const t = String(raw || '').toLowerCase();
+    if (/sinh viên|đại học|cao đẳng|university|college/.test(t)) return 'university';
+    if (/học sinh|cấp (2|3|ba|hai)|thpt|thcs|lớp \d|school student|high school/.test(t)) return 'student';
+    if (/đi làm|nhân viên|công ty|công việc|văn phòng|working|\bwork|job|employee/.test(t)) return 'worker';
+    if (/khác|tự do|nội trợ|other|freelance/.test(t)) return 'other';
+    return null;
+  }
+
   const routineSummary = v => L(`Dậy ${v.wake}, ngủ ${v.sleep}`, `Up ${v.wake}, bed ${v.sleep}`) +
     (v.busy_start ? L(`; bận ${v.busy_start}–${v.busy_end} ${daysText(v.busy_days)}`, `; busy ${v.busy_start}–${v.busy_end} ${daysText(v.busy_days)}`) : L('; không có giờ học / làm cố định', '; no fixed class or work hours'));
 
@@ -219,7 +272,7 @@ const ChatForms = (() => {
     const out = {};
     // Khung giờ: "14h-16h", "14:00 – 16:30", "2h chiều đến 5h", "20h tới 22h"
     const windows = [];
-    const RANGE = /(\d{1,2})\s*(?:h|g|giờ|:)\s*(\d{2})?\s*(?:-|–|—|đến|tới|to)\s*(\d{1,2})\s*(?:h|g|giờ|:)?\s*(\d{2})?(\s*(?:chiều|tối|pm))?/g;
+    const RANGE = /(\d{1,2})\s*(?:giờ|h|g|:)\s*(\d{2})?\s*(?:-|–|—|đến|tới|to)\s*(\d{1,2})\s*(?:giờ|h|g|:)?\s*(\d{2})?(\s*(?:chiều|tối|pm))?/g;
     text = text.replace(RANGE, (all, h1, m1, h2, m2, pm) => {
       let a = Number(h1), b = Number(h2);
       if (pm) { if (a < 12) a += 12; if (b < 12) b += 12; } else if (b < a && b + 12 > a && b + 12 <= 24) b += 12;
@@ -490,5 +543,5 @@ const ChatForms = (() => {
     return bubble;
   }
 
-  return { build, showInDrawer, loadIntake, saveIntake, routineSummary, focusSummary, focusError, readFocus, parseFocusText, fillFocus, daysText };
+  return { build, showInDrawer, loadIntake, saveIntake, routineSummary, focusSummary, focusError, readFocus, parseFocusText, fillFocus, parseRoutineText, fillRoutine, parseRole, daysText };
 })();

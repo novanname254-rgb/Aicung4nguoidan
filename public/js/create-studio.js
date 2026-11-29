@@ -264,13 +264,13 @@ const CreateStudio = (() => {
         S.intake = { ...(S.intake || {}), role: o.value };
         next();
       });
-      input.placeholder = L('Chọn một gợi ý ở trên', 'Pick one above');
+      input.placeholder = L('Chọn gợi ý ở trên hoặc gõ, ví dụ: sinh viên', 'Pick above or type, e.g. university student');
     } else if (step.key === 'routine') {
       routineForm();
-      input.placeholder = L('Điền phiếu ở trên rồi bấm Lưu', 'Fill the form above, then Save');
+      input.placeholder = L('Điền phiếu, hoặc gõ: dậy 6h, ngủ 23h, học 7h-11h30 T2-T6', 'Use the form, or type: up 6, bed 23, class 7-11:30 Mon-Fri');
     } else if (step.key === 'focus') {
       focusForm();
-      input.placeholder = L('Chọn ở phiếu trên', 'Choose in the form above');
+      input.placeholder = L('Chọn ở phiếu, hoặc gõ: chiều và tối, mỗi lần 30 phút', 'Use the form, or type: afternoon and evening, 30 min sessions');
     } else if (step.key === 'daily') {
       chips([30, 60, 90, 120, 180].map(m => ({ label: minutesText(m), value: m })), o => {
         me(o.label);
@@ -341,9 +341,10 @@ const CreateStudio = (() => {
     const options = (check.suggestions || []).map(sg => ({ label: sg, value: sg }));
     if (allowKeep) options.push({ label: L('Vẫn giữ mục tiêu này', 'Keep my goal'), keep: true });
     chips(options, o => {
-      if (o.keep) { me(o.label); return S.redoGoal ? afterRedoGoal() : next(); }
+      if (o.keep) { me(o.label); S.answers.acceptUnrealistic = true; return S.redoGoal ? afterRedoGoal() : next(); }
       me(o.value);
       S.answers.goal = o.value;
+      S.answers.acceptUnrealistic = false;
       if (!atGoalStep) { // đang ở câu thời hạn: đổi mục tiêu rồi đi tiếp
         if (S.redoGoal) return afterRedoGoal();
         return next();
@@ -354,6 +355,71 @@ const CreateStudio = (() => {
     S.stepIdx = atGoalStep ? goalIdx : S.stepIdx;
     input.placeholder = L('Chọn một gợi ý, hoặc gõ mục tiêu khác', 'Pick a suggestion or type another goal');
     renderSide();
+  }
+
+  /** Gõ giờ giấc vào ô chat, VD "dậy 6h, ngủ 23h, học 7h-11h30 T2-T6": điền vào phiếu rồi lưu luôn. */
+  function routineFromText(text) {
+    const box = msgs.querySelector('.studio-form.cf-routine');
+    if (!box) return askCurrent();
+    const p = ChatForms.parseRoutineText(text);
+    if (!Object.keys(p).length) {
+      bot(L('Mình chưa đọc được giờ. Bạn gõ ví dụ "dậy 6h, ngủ 23h, học 7h-11h30 T2-T6", hoặc điền phiếu ở trên.',
+        'I couldn’t read the hours. Try "up 6, bed 23, class 7-11:30 Mon-Fri", or use the form above.'));
+      return;
+    }
+    ChatForms.fillRoutine(box, p);
+    box._typed = true;
+    box.requestSubmit();
+    if (box.isConnected) { // phiếu báo lỗi: giữ phiếu để sửa
+      box._typed = false;
+      msgs.appendChild(box);
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+  }
+
+  /**
+   * Sau khi có bản nháp, người dùng nhắn đổi một thứ ("thời hạn 1 tháng", "mỗi lần 30 phút thôi"):
+   * cập nhật luôn câu trả lời tương ứng (để lặp lịch đúng hạn, lưu thói quen), rồi để AI sửa bản nháp.
+   * Không bắt điền lại phiếu hay làm lại từ đầu.
+   */
+  function absorbChange(text) {
+    const t = text.toLowerCase();
+    const notes = [];
+    if (/hạn|deadline|trong vòng|kéo dài|rút ngắn/.test(t)) {
+      const dur = t.match(/(\d+)\s*(ngày|tuần|tháng|days?|weeks?|months?)/);
+      const date = t.match(/(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?/);
+      let deadline = null;
+      if (dur) {
+        const n = Number(dur[1]);
+        const days = /tuần|week/.test(dur[2]) ? n * 7 : /tháng|month/.test(dur[2]) ? n * 30 : n;
+        if (days >= 1 && days <= 366) deadline = addDaysStr(todayLocal(), days);
+      } else if (date) {
+        const today = todayLocal();
+        let y = date[3] ? Number(date[3].length === 2 ? '20' + date[3] : date[3]) : Number(today.slice(0, 4));
+        const iso = () => `${y}-${String(date[2]).padStart(2, '0')}-${String(date[1]).padStart(2, '0')}`;
+        if (!date[3] && iso() < today) y += 1;
+        deadline = iso();
+      } else if (/không (có )?hạn|bỏ hạn|no deadline/.test(t)) deadline = '';
+      if (deadline !== null) {
+        S.answers.deadline = deadline;
+        S.answers.deadlineLabel = deadline ? fmtDMY(deadline) : L('Chưa có hạn', 'No deadline');
+        notes.push(deadline ? `Thời hạn mới: ${deadline}` : 'Bỏ thời hạn');
+      }
+    }
+    if (/mỗi (lần|buổi|phiên|ngày)|each|per (session|day)|a day/.test(t)) {
+      const p = ChatForms.parseFocusText(text);
+      const patch = {};
+      if (p.focus_minutes) patch.focus_minutes = p.focus_minutes;
+      if (p.daily_minutes) patch.daily_minutes = p.daily_minutes;
+      if (Object.keys(patch).length) {
+        S.intake = { ...(S.intake || {}), ...patch };
+        saveIntake();
+        if (patch.focus_minutes) notes.push(`Mỗi lần ngồi học tối đa ${patch.focus_minutes} phút`);
+        if (patch.daily_minutes) notes.push(`Thời gian mỗi ngày: ${patch.daily_minutes} phút`);
+      }
+    }
+    if (notes.length) renderSide();
+    return notes;
   }
 
   // Câu trả lời gõ tay
@@ -397,6 +463,21 @@ const CreateStudio = (() => {
     if (step.key === 'focus') {
       me(text);
       return focusFromText(text);
+    }
+    if (step.key === 'role') {
+      me(text);
+      const role = ChatForms.parseRole(text);
+      if (!role) {
+        bot(L('Mình chưa rõ. Bạn là học sinh, sinh viên, người đi làm hay khác?', 'Not sure. Are you a school student, university student, working, or other?'));
+        return askCurrent(); // hiện lại các gợi ý
+      }
+      clearChips();
+      S.intake = { ...(S.intake || {}), role };
+      return next();
+    }
+    if (step.key === 'routine') {
+      me(text);
+      return routineFromText(text);
     }
     // Câu dùng phiếu / gợi ý: nhắc lại cách trả lời
     me(text);
@@ -517,7 +598,7 @@ const CreateStudio = (() => {
           draft: draftMode ? S.draft : undefined,
           // 'now' = lượt đầu của lần tạo lịch này, không đưa cuộc trò chuyện cũ cho AI
           history_since: S.historySince || 'now',
-          plan: { goal: S.answers.goal, deadline: S.answers.deadline, daily_minutes: (S.intake || {}).daily_minutes, period_days: 7 }
+          plan: { goal: S.answers.goal, deadline: S.answers.deadline, daily_minutes: (S.intake || {}).daily_minutes, period_days: 7, accept_unrealistic: !!S.answers.acceptUnrealistic }
         })
       });
       if (session !== S.session) return; // người dùng đã đóng và mở lại màn hình
@@ -581,7 +662,9 @@ const CreateStudio = (() => {
     me(text);
     if (!S.answers.goal) S.answers.goal = text;
     if (!S.draft.length && !S.applied) return generate(text);
-    ask(text);
+    const notes = S.applied ? [] : absorbChange(text);
+    // Ghi rõ cho AI các thay đổi đã ghi nhận, để AI chỉ sửa đúng chỗ đó trên bản nháp
+    ask(notes.length ? `${text}\n(Đã ghi nhận: ${notes.join('; ')}. Chỉ sửa đúng phần này, giữ nguyên phần còn lại.)` : text);
   }
 
   async function apply() {
@@ -748,28 +831,9 @@ const CreateStudio = (() => {
   return { open, close, isOpen: () => S.open };
 })();
 
-// ================================================================ phiếu giờ giấc trong khung chat AI (nút ✨ trên thanh trên cùng)
-// Khi người dùng chưa điền giờ ngủ / giờ học, chế độ "Lịch Trình" hiện phiếu ngay trong khung chat,
-// để AI khỏi hỏi từng mốc giờ và người dùng khỏi phải gõ.
-let drawerFormPending = false; // nút ✨ và nút "Lịch Trình" có thể gọi cùng lúc: chỉ hiện một phiếu
-async function maybeShowDrawerIntakeForm() {
-  const area = document.getElementById('aiChatMessages');
-  if (!area || drawerFormPending || area.querySelector('.has-form')) return;
-  drawerFormPending = true;
-  try {
-    const intake = await ChatForms.loadIntake();
-    if (!(intake && intake.wake && intake.sleep)) await ChatForms.showInDrawer('routine', { continueChat: false });
-  } finally {
-    drawerFormPending = false;
-  }
-}
-
 function bindCreateStudio() {
   document.querySelectorAll('[data-open-create]').forEach(b => b.addEventListener('click', () => CreateStudio.open()));
-  document.getElementById('openAiDrawerBtn')?.addEventListener('click', () => setTimeout(() => {
-    if (document.getElementById('aiChatDrawer')?.classList.contains('active') && AppState.aiMode === 'schedule') maybeShowDrawerIntakeForm();
-  }, 0));
-  document.querySelector('#aiModeTabs [data-ai-mode="schedule"]')?.addEventListener('click', maybeShowDrawerIntakeForm);
+  // Không tự bật phiếu giờ giấc khi mở khung chat: người dùng cứ hỏi tự nhiên, AI chỉ hiện phiếu khi thật sự cần.
 }
 document.addEventListener('DOMContentLoaded', bindCreateStudio);
 
