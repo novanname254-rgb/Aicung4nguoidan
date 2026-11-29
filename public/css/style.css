@@ -1870,6 +1870,15 @@ body.studio-open { overflow: hidden; }
 .cf-pill input:focus-visible + span { outline: 3px solid var(--primary); outline-offset: 2px; }
 .cf-pill:hover input:not(:checked) + span { border-color: var(--primary); color: var(--primary); }
 .cf-date { margin-top: 8px; max-width: 200px; }
+/* Ô tự nhập số phút khi chọn "Khác" */
+.cf-custom { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.84rem; color: var(--text-muted); }
+.cf-custom[hidden] { display: none; }
+.cf input[type="number"] {
+  width: 96px; font: inherit; font-size: 0.92rem; color: var(--text-main);
+  padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-main);
+  font-variant-numeric: tabular-nums;
+}
+.cf-hint { margin: 0; font-size: 0.78rem; line-height: 1.45; color: var(--text-muted); }
 
 /* Dải 24 giờ: ngủ / học-làm / còn trống, cập nhật khi đổi giờ */
 .cf-preview { padding: 12px 12px 10px; border-radius: 14px; background: var(--bg-main); }

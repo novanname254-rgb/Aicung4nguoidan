@@ -44,6 +44,12 @@ const CreateStudio = (() => {
   // Phần phiếu được giữ giữa các lần mở: "Bạn là" + "Giờ giấc hằng ngày".
   const KEPT_INTAKE = ['role', 'wake', 'sleep', 'busy_start', 'busy_end', 'busy_days'];
   const ROUTINE_FIELDS = ['wake', 'sleep', 'busy_start', 'busy_end', 'busy_days'];
+  const FOCUS_FIELDS = ['focus_time', 'focus_times', 'focus_windows', 'focus_minutes', 'daily_minutes'];
+  /** "buổi chiều, buổi tối, 14:00–16:00" (lang 'vi' ép tiếng Việt cho câu gửi AI). */
+  const focusWhen = (i, lang) => [
+    ...((i.focus_times && i.focus_times.length ? i.focus_times : (i.focus_time ? [i.focus_time] : [])).filter(k => FOCUS[k]).map(k => (lang === 'vi' ? FOCUS[k][0] : lbl(FOCUS[k])))),
+    ...(i.focus_windows || []).map(w => `${w.start}–${w.end}`)
+  ].join(', ');
   const pick = (obj, keys) => Object.fromEntries(keys.filter(k => obj && obj[k] !== undefined).map(k => [k, obj[k]]));
 
   const S = {
@@ -159,7 +165,7 @@ const CreateStudio = (() => {
     const i = S.intake || {};
     if (key === 'role') return !!i.role;
     if (key === 'routine') return !!(i.wake && i.sleep);
-    if (key === 'focus') return !!(i.focus_time && i.focus_minutes);
+    if (key === 'focus') return !!(focusWhen(i) && i.focus_minutes);
     if (key === 'daily') return !!i.daily_minutes;
     return false;
   }
@@ -384,6 +390,10 @@ const CreateStudio = (() => {
       saveIntake();
       return next();
     }
+    if (step.key === 'focus') {
+      me(text);
+      return focusFromText(text);
+    }
     // Câu dùng phiếu / gợi ý: nhắc lại cách trả lời
     me(text);
     bot(L('Bạn chọn ở phiếu hoặc gợi ý ở trên giúp mình nhé.', 'Please use the form or suggestions above.'));
@@ -398,7 +408,8 @@ const CreateStudio = (() => {
       onSubmit: (v, summary) => {
         S.intake = { ...(S.intake || {}), ...v };
         box.remove();
-        me(summary);
+        if (box._typed) bot(L(`Mình hiểu là: ${summary}.`, `Got it: ${summary}.`));
+        else me(summary);
         saveIntake();
         onDone();
       }
@@ -411,6 +422,36 @@ const CreateStudio = (() => {
   const routineForm = () => mountForm('routine', next);
   // Phiếu giờ tập trung hỏi luôn thời gian mỗi ngày, nên câu "Thời gian mỗi ngày" được bỏ qua
   const focusForm = () => mountForm('focus', next);
+
+  /**
+   * Gõ giờ tập trung vào ô chat thay vì bấm phiếu, VD "chiều và tối, mỗi lần 30 phút" hoặc "14h-16h".
+   * Có buổi / khung giờ thì điền vào phiếu rồi gửi luôn; chỉ có số phút thì điền vào phiếu, chờ chọn buổi.
+   */
+  function focusFromText(text) {
+    const box = msgs.querySelector('.studio-form.cf-focus');
+    if (!box) return askCurrent();
+    const p = ChatForms.parseFocusText(text);
+    if (!Object.keys(p).length) {
+      bot(L('Mình chưa hiểu khung giờ. Bạn gõ ví dụ "chiều và tối, mỗi lần 30 phút" hoặc "14h-16h, mỗi ngày 1 tiếng", hoặc chọn ở phiếu trên.',
+        'I didn’t catch the time. Try "afternoon and evening, 30 min sessions" or "2pm-4pm, 1 hour a day", or use the form above.'));
+      return;
+    }
+    ChatForms.fillFocus(box, p);
+    if (p.focus_times || p.focus_windows) {
+      box._typed = true;
+      box.requestSubmit();
+      if (box.isConnected) { // phiếu báo lỗi (VD khung giờ ngược): giữ phiếu để sửa
+        box._typed = false;
+        msgs.appendChild(box);
+        msgs.scrollTop = msgs.scrollHeight;
+      }
+      return;
+    }
+    bot(L('Mình đã điền số phút vào phiếu. Chọn buổi tập trung rồi bấm "Lưu thói quen", hoặc gõ thêm, ví dụ "chiều và tối".',
+      'I filled in the minutes. Pick when you focus best and press "Save habits", or type it, e.g. "afternoon and evening".'));
+    msgs.appendChild(box); // đưa phiếu xuống dưới câu trả lời
+    msgs.scrollTop = msgs.scrollHeight;
+  }
 
   async function saveIntake() {
     try {
@@ -446,6 +487,7 @@ const CreateStudio = (() => {
       `Mục tiêu: ${a.goal}`,
       `Thời hạn: ${a.deadline || 'chưa có'}${a.deadlineLabel ? ` (${a.deadlineLabel})` : ''}`,
       `Thời gian mỗi ngày cho mục tiêu: ${i.daily_minutes || 60} phút`,
+      focusWhen(i, 'vi') ? `Giờ tập trung mong muốn: ${focusWhen(i, 'vi')}; mỗi lần ngồi học tối đa ${i.focus_minutes || 45} phút` : '',
       'Hãy lập bản nháp lịch 7 ngày tới.',
       extraNote ? `Ghi chú thêm: ${extraNote}` : ''
     ].filter(Boolean).join('\n');
@@ -488,11 +530,22 @@ const CreateStudio = (() => {
         wrap.className = 'studio-chips';
         wrap.innerHTML = `<button type="button" class="studio-chip">${L('Đổi mục tiêu', 'Change goal')}</button>`;
         wrap.querySelector('button').addEventListener('click', () => {
+          // Đổi mục tiêu: hỏi lại 4 câu cuối (mục tiêu, thời hạn, giờ tập trung, thời gian mỗi ngày);
+          // "Bạn là" và giờ giấc đã lưu thì giữ nguyên.
           wrap.remove();
-          S.redoGoal = true;
+          S.redoGoal = false;
           S.phase = 'ask';
-          S.answers.goal = '';
-          S.stepIdx = Math.max(0, stepsToAsk().findIndex(s => s.key === 'goal'));
+          S.answers = {};
+          S.draft = [];
+          S.historySince = null; // AI không đọc lại mục tiêu cũ
+          const rest = { ...(S.intake || {}) };
+          FOCUS_FIELDS.forEach(k => delete rest[k]);
+          S.intake = rest;
+          clearChips();
+          msgs.querySelectorAll('.studio-form').forEach(f => f.remove());
+          computeSteps();
+          S.stepIdx = 0;
+          bot(L('Mình hỏi lại mục tiêu, thời hạn, giờ tập trung và thời gian mỗi ngày nhé.', 'Let’s redo the goal, deadline, focus time and time per day.'));
           renderSide();
           askCurrent();
         });
@@ -575,7 +628,7 @@ const CreateStudio = (() => {
     if (key === 'deadline') return a.deadlineLabel ? `${a.deadlineLabel}${a.deadline ? ` (${fmtDMY(a.deadline)})` : ''}` : '';
     if (key === 'role') return i.role ? lbl(ROLE[i.role]) : '';
     if (key === 'routine') return i.wake && i.sleep ? L(`Dậy ${i.wake}, ngủ ${i.sleep}`, `Up ${i.wake}, bed ${i.sleep}`) + (i.busy_start ? `; ${i.busy_start}–${i.busy_end} ${daysText(i.busy_days)}` : '') : '';
-    if (key === 'focus') return i.focus_time ? `${lbl(FOCUS[i.focus_time])}, ${i.focus_minutes} ${L('phút', 'min')}` : '';
+    if (key === 'focus') return focusWhen(i) && i.focus_minutes ? `${focusWhen(i)}; ${L('mỗi lần', 'sessions of')} ${i.focus_minutes} ${L('phút', 'min')}` : '';
     if (key === 'daily') return i.daily_minutes ? minutesText(i.daily_minutes) : '';
     return '';
   }
