@@ -632,6 +632,8 @@ function onSignedIn(user, token) {
   afterLoginInit(); // planning-ui.js: nhắc việc, danh sách mục tiêu
   // Người mới (chưa có giờ giấc): hướng dẫn 3 bước
   setTimeout(() => { if (typeof Onboarding !== 'undefined') Onboarding.maybeStart(); }, 600);
+  // Tour chỉ chỗ (AI ở đâu, các mục làm gì): tự chạy một lần, sau khi các màn hình khác đã đóng
+  setTimeout(() => { if (typeof Tour !== 'undefined') Tour.maybeAutoStart(); }, 1500);
 }
 
 /** Kết thúc phiên khách hiện tại (xoá dữ liệu khách trên server) trước khi đổi tài khoản. */

@@ -1214,7 +1214,7 @@ function loadPsychForm() {
 function maybePromptDailyCheckin(doneToday) {
   if (doneToday) return;
   // Đang xem hướng dẫn người mới / đang tạo lịch trình: không bật thêm hộp check-in (hỏi lại lần sau)
-  const busy = () => document.querySelector('.onb-overlay') || document.body.classList.contains('studio-open');
+  const busy = () => document.querySelector('.onb-overlay, .tour-root') || document.body.classList.contains('studio-open');
   if (busy()) return;
   const key = 'lifecare_checkin_prompted';
   if (localStorage.getItem(key) === todayLocal()) return; // mỗi ngày chỉ tự hỏi một lần
