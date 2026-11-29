@@ -10,7 +10,7 @@
 
 const { createClient } = require('@libsql/client');
 const crypto = require('node:crypto');
-const { createStore } = require('./store');
+const { createStore, createMigrationSource } = require('./store');
 const { encryptRows, decryptRows, encryptValue, decryptValue } = require('./crypto-fields');
 
 // Thứ tự bảng: bảng cha trước bảng con.
@@ -232,6 +232,7 @@ const state = {
   guestVersions: {}, // guest_id -> phiên bản dữ liệu khách đã lưu tạm trên Sheet
   guestBase: {},     // guest_id -> dữ liệu khách ở phiên bản đó (để gộp như dữ liệu chính)
   instanceId: crypto.randomUUID(), // tên giữ khoá ghi trên Sheet
+  seq: 0,            // Postgres: số thứ tự thay đổi cuối cùng instance này đã nạp
   columns: {} // bảng -> danh sách cột hiện tại
 };
 
@@ -558,7 +559,154 @@ async function persistMain(remote) {
   state.lastVersionCheck = Date.now();
 }
 
+// ---------------------------------------------------------------- PostgreSQL
+// Mỗi lần lưu chỉ ghi các dòng đổi so với base, trong một giao dịch (server/pg-store.js). Instance khác
+// đọc các dòng có _seq lớn hơn số nó đã thấy. Dòng mình đang sửa dở (bộ nhớ khác base) không bị ghi đè.
+
+/** Chạy lần lượt trong instance (đồng bộ và lưu không xen nhau). */
+function serial(fn) {
+  const run = state.persistChain.then(fn);
+  state.persistChain = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Đưa các dòng instance khác vừa ghi vào bộ nhớ và base. remote: { bảng: [{ pk, row (bản mã) | null }] }.
+ * skip: { bảng: Set(khoá) } các dòng chính instance này vừa ghi sau đó (bản của mình mới hơn).
+ */
+async function applyRemoteRowsPg(remote, skip = null) {
+  await client.execute('PRAGMA foreign_keys = OFF');
+  try {
+    for (const t of TABLES) {
+      const list = remote[t];
+      if (!list || !list.length) continue;
+      const cols = state.columns[t];
+      const pk = pkOf(t);
+      const b = indexRows(t, state.basePlain[t]);
+      const upsert = `INSERT OR REPLACE INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
+      for (const { pk: key, row } of list) {
+        const k = String(key);
+        if (skip && skip[t] && skip[t].has(k)) continue;
+        const dec = row ? decryptRows(t, [row])[0] : null;
+        const plain = dec ? Object.fromEntries(cols.map(c => [c, dec[c] ?? null])) : null;
+        const rs = await client.execute({ sql: `SELECT ${cols.join(', ')} FROM ${t} WHERE ${pk} = ?`, args: [k] });
+        const mem = rs.rows[0] ? { ...rs.rows[0] } : null;
+        const baseRow = b.get(k);
+        const localTouched = mem ? (!baseRow || canon(t, baseRow) !== canon(t, mem)) : !!baseRow;
+        if (!localTouched) {
+          if (plain) await client.execute({ sql: upsert, args: cols.map(c => plain[c] ?? null) });
+          else await client.execute({ sql: `DELETE FROM ${t} WHERE ${pk} = ?`, args: [k] });
+        }
+        if (plain) b.set(k, plain); else b.delete(k);
+      }
+      state.basePlain[t] = [...b.values()];
+    }
+  } finally {
+    await client.execute('PRAGMA foreign_keys = ON');
+  }
+}
+
+async function syncGuestsPg() {
+  const remote = await store.listGuests();
+  const remoteIds = new Set(remote.map(g => g.id));
+  for (const g of remote) {
+    if (state.guestVersions[g.id] === g.version) continue;
+    const full = await store.getGuest(g.id);
+    if (full) await loadGuest(full);
+  }
+  for (const gid of await localGuestIds()) {
+    if (!remoteIds.has(gid) && state.guestVersions[gid]) await removeGuestLocally(gid);
+  }
+}
+
+async function syncPg() {
+  const meta = await store.getMeta();
+  state.lastVersionCheck = Date.now();
+  if (meta.seq > state.seq) {
+    await applyRemoteRowsPg(await store.changesSince(state.seq, meta.seq));
+    state.seq = meta.seq;
+    state.version = meta.version;
+  }
+  await syncGuestsPg();
+}
+
+async function persistGuestsPg() {
+  const ids = await localGuestIds();
+  for (const gid of ids) {
+    const ours = guestPlain(await dumpGuest(gid));
+    const base = state.guestBase[gid];
+    if (base && !hasChanges(base, ours)) continue;
+    let target = ours;
+    const saved = await store.saveGuest(gid, async current => {
+      if (!current && state.guestVersions[gid]) return null; // đã đăng xuất / hết hạn ở nơi khác
+      if (current && current.version !== state.guestVersions[gid]) {
+        // Cùng khách vừa được instance khác lưu: gộp theo từng dòng
+        const theirs = guestPlain(decryptValue(current.blob));
+        const from = base || guestPlain(null);
+        await applyTheirChanges(from, ours, theirs);
+        target = mergePlain(from, ours, theirs);
+      }
+      const created = Date.parse(target.users?.[0]?.created_at || '') || Date.now();
+      return { version: newVersion(), expires_at: created + GUEST_TTL_MS, blob: encryptValue(target) };
+    });
+    if (!saved) {
+      await removeGuestLocally(gid);
+      continue;
+    }
+    state.guestVersions[gid] = saved.version;
+    state.guestBase[gid] = target;
+  }
+  const removed = Object.keys(state.guestVersions).filter(gid => !ids.includes(gid));
+  await store.removeGuests(removed);
+  for (const gid of removed) { delete state.guestVersions[gid]; delete state.guestBase[gid]; }
+}
+
+async function persistPg() {
+  const ours = (await dumpPlain()).plain;
+  const changes = {};
+  const written = {};
+  for (const t of TABLES) {
+    const touched = touchedKeys(t, state.basePlain, ours);
+    if (!touched.size) continue;
+    const o = indexRows(t, ours[t]);
+    const upserts = [];
+    const deletes = [];
+    for (const k of touched) { if (o.has(k)) upserts.push(o.get(k)); else deletes.push(k); }
+    changes[t] = { upserts: encryptRows(t, upserts), deletes };
+    written[t] = { touched, o };
+  }
+  if (Object.keys(changes).length) {
+    const { seq, version } = await store.writeChanges(changes);
+    // Lần ghi của instance khác commit trước mình mà mình chưa nạp: nạp vào (trừ dòng mình vừa ghi)
+    if (seq > state.seq + 1) {
+      const skip = Object.fromEntries(Object.entries(written).map(([t, w]) => [t, w.touched]));
+      await applyRemoteRowsPg(await store.changesSince(state.seq, seq - 1), skip);
+    }
+    for (const [t, { touched, o }] of Object.entries(written)) {
+      const b = indexRows(t, state.basePlain[t]);
+      for (const k of touched) { if (o.has(k)) b.set(k, o.get(k)); else b.delete(k); }
+      state.basePlain[t] = [...b.values()];
+    }
+    state.seq = Math.max(state.seq, seq);
+    state.version = version;
+    state.lastVersionCheck = Date.now();
+  }
+  await persistGuestsPg();
+}
+
 async function persist() {
+  if (store.kind === 'postgres') {
+    return serial(async () => {
+      if (!state.dirty) return;
+      state.dirty = false;
+      try {
+        await persistPg();
+      } catch (err) {
+        state.dirty = true; // lần sau thử lại
+        throw err;
+      }
+    });
+  }
   // Ghi tuần tự trong instance; giữa các instance thì dùng khoá ghi trên Sheet.
   const run = state.persistChain.then(async () => {
     if (!state.dirty) return;
@@ -581,6 +729,14 @@ async function persist() {
 
 /** Nạp lại nếu một instance khác (Vercel) vừa ghi phiên bản mới. force = kiểm tra ngay, bỏ qua bộ đệm 15 giây. */
 async function syncFromStore({ force = false, unknownSession = false, immediate = false } = {}) {
+  if (store.kind === 'postgres') {
+    if (state.dirty) return;
+    // Postgres không giới hạn lượt đọc như Sheets: kiểm tra trước mọi yêu cầu ghi, yêu cầu đọc tối đa 2 giây/lần.
+    if (!(force || unknownSession || immediate) && Date.now() - state.lastVersionCheck < 2_000) return;
+    if (state.syncPromise) return state.syncPromise;
+    state.syncPromise = serial(syncPg).finally(() => { state.syncPromise = null; });
+    return state.syncPromise;
+  }
   if (store.kind !== 'google-sheet' || state.dirty) return;
   let age = Date.now() - state.lastVersionCheck;
   // immediate: trình duyệt cho biết đã thấy phiên bản mới hơn bản instance này đang giữ.
@@ -609,6 +765,23 @@ async function initDatabase() {
       await client.execute('PRAGMA foreign_keys = ON');
       for (const stmt of SCHEMA.split(';').map(s => s.trim()).filter(Boolean)) await client.execute(stmt);
       await readColumns();
+      if (store.kind === 'postgres') {
+        await store.init(state.columns, pkOf);
+        // Lần đầu: chép dữ liệu từ Google Sheet / file JSON cũ sang (chỉ khi Postgres còn trống)
+        const source = createMigrationSource();
+        if (source) {
+          const copied = await store.migrateIfEmpty(() => source.load(TABLES));
+          if (copied) console.log(`[LifeCare DB] Đã chép ${copied} dòng từ ${source.describe()} sang PostgreSQL.`);
+        }
+        const loaded = await store.loadAll();
+        await loadSnapshot(loaded);
+        state.seq = loaded.seq;
+        await syncGuestsPg();
+        state.lastVersionCheck = Date.now();
+        console.log(`[LifeCare DB] Lưu trữ: ${store.describe()} (đến thay đổi số ${state.seq})`);
+        state.initialized = true;
+        return;
+      }
       const snapshot = await store.load(TABLES);
       if (snapshot) await loadSnapshot(snapshot);
       await applyRemoteGuests((await store.getState()).guests);

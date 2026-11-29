@@ -136,8 +136,10 @@ class PostgresStore {
    * Ghi các thay đổi trong MỘT giao dịch: changes = { bảng: { upserts: [dòng đã mã hoá], deletes: [khoá] } }.
    * Trả về { seq, version } mới.
    */
-  async writeChanges(changes) {
-    return this.tx(async c => {
+  async writeChanges(changes, client = null) {
+    if (!client) return this.tx(c => this.writeChanges(changes, c));
+    const c = client;
+    { // khối dưới chạy trong giao dịch của `client`
       // Khoá hàng meta: các lần ghi nối đuôi nhau, _seq tăng theo đúng thứ tự commit
       const m = (await c.query(`UPDATE lc_meta
         SET seq = seq + 1, version_ts = GREATEST(version_ts + 1, (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::BIGINT)
@@ -169,17 +171,34 @@ class PostgresStore {
         }
       }
       return { seq, version };
-    });
+    }
   }
 
-  /** Chép một bản chụp (Google Sheet / file JSON, đã mã hoá sẵn) vào Postgres. Chỉ dùng khi Postgres còn trống. */
-  async importSnapshot(snapshot) {
-    const changes = {};
-    for (const [t, saved] of Object.entries(snapshot?.tables || {})) {
-      if (!this.columns[t] || !saved?.rows?.length) continue;
-      changes[t] = { upserts: saved.rows.map(r => Object.fromEntries(saved.columns.map((c, i) => [c, r[i] ?? null]))) };
-    }
-    return this.writeChanges(changes);
+  /**
+   * Lần đầu chuyển sang Postgres: nếu Postgres còn trống thì chép bản chụp cũ (Google Sheet / file JSON,
+   * đã mã hoá sẵn) vào. Kiểm tra và chép nằm trong MỘT giao dịch có khoá: nhiều instance khởi động cùng lúc
+   * thì chỉ instance đầu tiên chép, các instance sau thấy đã có dữ liệu và bỏ qua (không chép đè dữ liệu mới).
+   * loadSource: async () => bản chụp | null. Trả về số dòng đã chép (0 nếu không chép).
+   */
+  async migrateIfEmpty(loadSource) {
+    return this.tx(async c => {
+      await c.query('SELECT pg_advisory_xact_lock(727275)');
+      const meta = (await c.query('SELECT seq FROM lc_meta WHERE id = 1')).rows[0];
+      if (Number(meta?.seq || 0) > 0) return 0;
+      for (const t of Object.keys(this.columns)) {
+        if ((await c.query(`SELECT 1 FROM ${q(t)} LIMIT 1`)).rowCount) return 0;
+      }
+      const snapshot = await loadSource();
+      const changes = {};
+      let count = 0;
+      for (const [t, saved] of Object.entries(snapshot?.tables || {})) {
+        if (!this.columns[t] || !saved?.rows?.length) continue;
+        changes[t] = { upserts: saved.rows.map(r => Object.fromEntries(saved.columns.map((col, i) => [col, r[i] ?? null]))) };
+        count += saved.rows.length;
+      }
+      if (count) await this.writeChanges(changes, c);
+      return count;
+    });
   }
 
   // ---------------------------------------------------------------- dữ liệu khách

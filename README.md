@@ -70,10 +70,19 @@ Chưa cấu hình thì nút "Gửi Mật Khẩu Tạm Thời" báo chức năng 
 
 ## 🚀 Getting Started
 
-### Lưu dữ liệu: Google Sheet / JSON (có mã hoá)
-Khi chạy, dữ liệu nằm trong một SQLite trong bộ nhớ. Sau mỗi thay đổi, server mã hoá các trường nhạy cảm rồi ghi ra:
-1. **Google Sheet** (khi đặt `GOOGLE_SHEET_ID` + `GOOGLE_SERVICE_ACCOUNT_JSON`). Mỗi bảng là một tab, tab `_meta` giữ phiên bản dữ liệu. Dùng cho bản deploy trên Vercel.
-2. **File JSON** `data/lifecare-store.json` (mặc định khi chạy trên máy).
+### Lưu dữ liệu: PostgreSQL / Google Sheet / JSON (có mã hoá)
+Khi chạy, dữ liệu nằm trong một SQLite trong bộ nhớ. Sau mỗi thay đổi, server mã hoá các trường nhạy cảm rồi ghi ra (theo thứ tự ưu tiên):
+1. **PostgreSQL** (khi đặt `DATABASE_URL`, khuyên dùng khi deploy). Xem mục dưới.
+2. **Google Sheet** (khi đặt `GOOGLE_SHEET_ID` + `GOOGLE_SERVICE_ACCOUNT_JSON` mà không có `DATABASE_URL`). Mỗi bảng là một tab, tab `_meta` giữ phiên bản dữ liệu.
+3. **File JSON** `data/lifecare-store.json` (mặc định khi chạy trên máy).
+
+#### PostgreSQL (`server/pg-store.js`)
+- Mỗi bảng của app có một bảng cùng tên trong Postgres (mọi cột kiểu TEXT, thêm `_seq` và `_deleted`). Các trường nhạy cảm vẫn là bản mã `enc:v1:...`; tiêu đề và mô tả công việc đọc được.
+- Mỗi lần lưu là một giao dịch, chỉ ghi các dòng đã đổi. Giao dịch khoá hàng `lc_meta` nên các lần ghi nối đuôi nhau; instance khác chỉ đọc các dòng có `_seq` mới hơn. Hai instance ghi cùng lúc không làm mất dữ liệu của nhau.
+- Dòng bị xoá được đánh dấu `_deleted = true` (để instance khác xoá theo). Dữ liệu khách nằm ở `lc_guests`, tự hết hạn sau 24 giờ.
+- **Lần đầu bật `DATABASE_URL`:** nếu Postgres còn trống, server tự chép toàn bộ dữ liệu từ Google Sheet (hoặc file JSON) sang, đúng một lần kể cả khi nhiều instance khởi động cùng lúc. Sheet cũ được giữ nguyên làm bản sao lưu, không ghi thêm nữa.
+- Trên Vercel nên dùng chuỗi kết nối **qua pooler** (Neon: host có `-pooler`). SSL bật và kiểm tra chứng chỉ; đặt `DATABASE_SSL=no-verify` nếu nhà cung cấp dùng chứng chỉ riêng, `DATABASE_SSL=disable` để tắt. `DATABASE_POOL_MAX` (mặc định 3) là số kết nối tối đa mỗi instance.
+- `DATA_ENCRYPTION_KEY` phải giữ nguyên như khi dùng Google Sheet, vì dữ liệu được chép sang ở dạng đã mã hoá.
 
 **Mã hoá (AES-256-GCM)** bằng khoá `DATA_ENCRYPTION_KEY`. Các trường được mã hoá:
 - email, họ tên, ngày sinh, giới tính, mục tiêu cá nhân, tâm lý nền;

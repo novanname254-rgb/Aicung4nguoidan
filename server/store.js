@@ -306,6 +306,25 @@ class GoogleSheetStore {
 }
 
 function createStore() {
+  // Có DATABASE_URL: lưu vào PostgreSQL (khuyên dùng khi deploy). Google Sheet / file JSON chỉ còn là
+  // nguồn để chép dữ liệu cũ sang ở lần chạy đầu (createMigrationSource).
+  if (process.env.DATABASE_URL) {
+    const { PostgresStore } = require('./pg-store');
+    return new PostgresStore(process.env.DATABASE_URL);
+  }
+  return createLegacyStore();
+}
+
+/** Nơi lưu cũ đang có dữ liệu (để chép sang Postgres ở lần đầu), hoặc null. */
+function createMigrationSource() {
+  if (process.env.GOOGLE_SHEET_ID && process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
+    return new GoogleSheetStore(process.env.GOOGLE_SHEET_ID, process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
+  }
+  const file = process.env.DATA_FILE || path.join(__dirname, '..', 'data', 'lifecare-store.json');
+  return !process.env.VERCEL && fs.existsSync(file) ? new JsonFileStore(file) : null;
+}
+
+function createLegacyStore() {
   const sheetId = process.env.GOOGLE_SHEET_ID;
   const account = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
   if (sheetId && account) return new GoogleSheetStore(sheetId, account);
@@ -320,4 +339,4 @@ function createStore() {
   return new JsonFileStore(file);
 }
 
-module.exports = { createStore, JsonFileStore, GoogleSheetStore, parseServiceAccount };
+module.exports = { createStore, createMigrationSource, JsonFileStore, GoogleSheetStore, parseServiceAccount };
