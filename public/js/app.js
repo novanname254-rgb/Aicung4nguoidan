@@ -162,7 +162,48 @@ function showToast(message, type = 'info') {
 }
 
 // App Initialization
+// Nút con mắt cạnh mọi ô mật khẩu: bấm để hiện/ẩn mật khẩu đang gõ.
+const EYE_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-2.16 3.19"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+
+function initPasswordToggles() {
+  document.querySelectorAll('input[type="password"]').forEach((input) => {
+    if (input.dataset.pwToggle) return;
+    input.dataset.pwToggle = '1';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'password-field';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'password-toggle';
+    wrap.appendChild(btn);
+
+    const render = () => {
+      const shown = input.type === 'text';
+      btn.innerHTML = shown ? EYE_OFF_ICON : EYE_ICON;
+      const label = shown ? L('Ẩn mật khẩu', 'Hide password') : L('Hiện mật khẩu', 'Show password');
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+      btn.setAttribute('aria-pressed', String(shown));
+    };
+    btn.addEventListener('click', () => {
+      input.type = input.type === 'password' ? 'text' : 'password';
+      render();
+      input.focus();
+    });
+    // Gửi hoặc xoá form thì ẩn mật khẩu lại.
+    const hide = () => { input.type = 'password'; render(); };
+    input.form?.addEventListener('submit', hide);
+    input.form?.addEventListener('reset', hide);
+    render();
+  });
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
+  initPasswordToggles();
   initTheme();
   initPWA();
   bindLanguage();
