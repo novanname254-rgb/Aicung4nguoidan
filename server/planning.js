@@ -391,21 +391,10 @@ function findBlockConflict(blocks, candidate, excludeId = null) {
 
 // ---------------------------------------------------------------- kiểm tra mục tiêu thực tế + bản nháp đơn giản (khi chưa có AI)
 /** Trả về câu giải thích nếu mục tiêu bất khả thi (VD: IELTS 10.0), ngược lại null. */
-function unrealisticGoal(text) {
-  const s = String(text || '').toLowerCase().replace(',', '.');
-  const num = re => { const m = s.match(re); return m ? Number(m[1]) : null; };
-  const ielts = num(/ielts[^0-9]{0,12}(\d+(?:\.\d+)?)/);
-  if (ielts != null && ielts > 9) return `IELTS tối đa là 9.0 nên không có ${ielts.toFixed(1)}. Hãy chọn mức thực tế hơn, ví dụ tăng 0.5–1.0 band so với hiện tại trong 2–3 tháng.`;
-  const toeic = num(/toeic[^0-9]{0,12}(\d{3,4})/);
-  if (toeic != null && toeic > 990) return `TOEIC tối đa là 990 điểm. Hãy đặt mục tiêu trong khoảng đó, ví dụ tăng 100–150 điểm sau 2 tháng.`;
-  const sat = num(/\bsat[^0-9]{0,12}(\d{3,4})/);
-  if (sat != null && sat > 1600) return `SAT tối đa là 1600 điểm. Hãy đặt mục tiêu trong khoảng đó.`;
-  const kg = s.match(/giảm\s*(\d+(?:\.\d+)?)\s*kg[^0-9]{0,20}(\d+)\s*(ngày|tuần|tháng)/);
-  if (kg) {
-    const weeks = Number(kg[2]) * (kg[3] === 'ngày' ? 1 / 7 : kg[3] === 'tháng' ? 4.3 : 1);
-    if (weeks > 0 && Number(kg[1]) / weeks > 1.2) return `Giảm ${kg[1]} kg trong ${kg[2]} ${kg[3]} là quá nhanh và không an toàn. Mức hợp lý là khoảng 0,5–1 kg mỗi tuần.`;
-  }
-  return null;
+/** Câu báo mục tiêu không thực tế (null nếu ổn). Luật nằm ở server/goal-check.js. */
+function unrealisticGoal(text, { deadline = '', today = '', language = 'vi' } = {}) {
+  const r = require('./goal-check').checkGoal({ text, deadline, today: today || new Date().toISOString().slice(0, 10), language });
+  return r ? r.message : null;
 }
 
 const FOCUS_ORDER = { morning: [6, 12], afternoon: [12, 17], evening: [17, 22], night: [20, 24] };

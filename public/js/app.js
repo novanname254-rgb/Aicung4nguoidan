@@ -1490,6 +1490,31 @@ async function sendAiMessage(userMsg, { intent = null } = {}) {
     loadingBubble.remove();
     const replyBubble = appendChatBubble('assistant', res.reply);
 
+    // AI cần giờ giấc / thói quen / mục tiêu: hiện phiếu ngay trong khung chat thay vì bắt người dùng gõ
+    if (res.form && typeof ChatForms !== 'undefined') ChatForms.showInDrawer(res.form, { lead: false });
+
+    // Mục tiêu không thực tế: gợi ý mục tiêu vừa sức, bấm là gửi lại
+    if (res.goalCheck && res.goalCheck.suggestions && res.goalCheck.suggestions.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'cf-suggest ai-goal-suggest';
+      res.goalCheck.suggestions.forEach(sg => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cf-chip';
+        b.textContent = sg;
+        b.addEventListener('click', () => { wrap.remove(); sendAiMessage(sg, { intent }); });
+        wrap.appendChild(b);
+      });
+      const other = document.createElement('button');
+      other.type = 'button';
+      other.className = 'cf-chip';
+      other.textContent = L('Điền mục tiêu khác', 'Enter another goal');
+      other.addEventListener('click', () => { wrap.remove(); ChatForms.showInDrawer('goal'); });
+      wrap.appendChild(other);
+      msgArea.appendChild(wrap);
+      msgArea.scrollTop = msgArea.scrollHeight;
+    }
+
     // Lỗi tạm thời (VD hết hạn mức Groq trong phút này): cho bấm "Thử lại" với đúng câu hỏi cũ.
     if (res.type === 'error' && res.retryable) {
       const retryBtn = document.createElement('button');
