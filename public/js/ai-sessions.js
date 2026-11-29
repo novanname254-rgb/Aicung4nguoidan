@@ -176,10 +176,10 @@ const AiSessions = (() => {
       try { renderMemories((await apiRequest('/api/ai/memory', { method: 'DELETE' })).memories || []); }
       catch (e) { showToast(L('Không xoá được.', 'Delete failed.'), 'error'); }
     });
-    // Mở khung chat lần đầu: nạp lại phiên đang dở
-    $('openAiDrawerBtn')?.addEventListener('click', () => setTimeout(() => {
+    // Mở khung chat lần đầu (bấm bong bóng hoặc nút khác): nạp lại phiên đang dở
+    new MutationObserver(() => {
       if ($('aiChatDrawer').classList.contains('active') && AppState.user) restore();
-    }, 0));
+    }).observe($('aiChatDrawer'), { attributes: true, attributeFilter: ['class'] });
   }
   document.addEventListener('DOMContentLoaded', bind);
 
