@@ -11,6 +11,7 @@
 
 const crypto = require('node:crypto');
 const P = require('./planning');
+const { checkGoal } = require('./goal-check');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
@@ -55,9 +56,9 @@ Context: each request starts with a compact <app_state> (hidden from the user): 
 
 Tools: list_tasks, find_free_slots ("study" = free time inside study blocks), add_tasks, update_task, delete_task, create_goal, update_goal, log_progress, add_disruption. Change data only when the user asks or clearly agrees (or the stated purpose implies it); ask if unclear. Never invent ids. Dates YYYY-MM-DD, times HH:MM 24h; categories Study, Work, Exercise, Personal, Rest, Other; priority low/medium/high.
 
-Intake: <app_state> has an "intake" line with the user's saved sleep/wake time, school/work hours and days, best focus time, max focus minutes and daily minutes for goals. Use it; never ask the user to type these in the chat. If something is missing, say the app will show a short form and keep your question to one line.
+Intake: <app_state> has an "intake" line with the user's saved sleep/wake time, school/work hours and days, best focus time, max focus minutes and daily minutes for goals. Use it. Never ask the user to type times, hours or levels in the chat: when you need them, call show_form and the app shows a form inside the chat. Forms: "routine" = wake/sleep time and school/work hours and days; "focus" = best focus time, session length, minutes per day; "goal" = what the goal is, current level, deadline. Call show_form when the intake line lacks what you need (e.g. wake=- or sleep=-), or when the user wants to plan a new goal and hasn't given its current level and deadline. Alongside it, write ONE short sentence asking them to fill the form, then stop; don't also list the questions. The user's answers come back as their next message.
 
-Realism: before planning a goal, check it is possible and realistic. Examples: IELTS bands go 0-9.0 (no 10.0), TOEIC max 990, SAT max 1600; safe weight loss is about 0.5-1 kg per week; a beginner cannot become fluent in a month. If a goal is impossible or unrealistic for the deadline, say so plainly and propose a realistic target (e.g. "IELTS 9.0 is the maximum; from your level 6.5-7.0 in 3 months is realistic") before creating any task or goal.
+Realism: before planning a goal, check it is possible and realistic. Examples: IELTS bands go 0-9.0 in steps of 0.5 (no 10.0), TOEIC max 990, TOEFL iBT max 120, SAT max 1600, JLPT N5-N1, HSK 1-9, school tests max 10 (three-subject total max 30); safe weight loss is about 0.5-1 kg per week; IELTS rises about 0.5 band per 6-8 weeks of steady study; a beginner cannot become fluent in a month. If a goal is impossible or unrealistic for the deadline, say so plainly and propose a realistic target (e.g. "IELTS 9.0 is the maximum; from 5.5, 6.5 in 3 months is realistic") and do NOT create the goal or its tasks until the user agrees to a realistic one. create_goal and add_tasks reject impossible targets.
 
 Acting on requests: when the user asks to add, move, shorten, delete or change tasks, do it with the tools in this turn (list_tasks first if you need ids), then confirm in one line. Don't just describe what you would do.
 
@@ -90,7 +91,11 @@ const fn = (name, description, properties, required = []) => ({
   function: { name, description, parameters: { type: 'object', properties, required } }
 });
 
+const FORMS = ['routine', 'focus', 'goal'];
+
 const TOOLS = [
+  fn('show_form', 'Show a short form inside the chat instead of asking the user to type answers. routine = wake/sleep time and school/work hours; focus = best focus time, session length, minutes per day; goal = goal, current level, deadline. After calling it, stop and wait.',
+    { form: { type: 'string', enum: FORMS } }, ['form']),
   fn('list_tasks', "List the user's tasks between two dates (inclusive), with ids.",
     { start_date: { type: 'string' }, end_date: { type: 'string' } }, ['start_date', 'end_date']),
   fn('find_free_slots', 'Free time between two dates (inclusive), outside time blocks, tasks and disruptions.',
@@ -230,6 +235,10 @@ async function runTool(db, user, name, argsText, changes, tz, draft = null) {
   if (name === 'add_tasks') {
     if (!Array.isArray(args.tasks) || args.tasks.length === 0) return 'Error: tasks must be a non-empty array.';
     if (args.tasks.length > 60) return 'Error: add at most 60 tasks per call.';
+    for (const t of args.tasks) {
+      const problem = t && typeof t.title === 'string' && checkGoal({ text: t.title, today, language: 'en' });
+      if (problem && problem.level === 'impossible') return `Error: nothing was saved. Task "${t.title}": ${problem.message} Explain this to the user and suggest a realistic target first.`;
+    }
     const cleaned = [];
     for (let i = 0; i < args.tasks.length; i++) {
       const [task, problem] = cleanTaskFields(args.tasks[i], false);
@@ -352,6 +361,8 @@ async function runTool(db, user, name, argsText, changes, tz, draft = null) {
     }
     if (name === 'create_goal') {
       if (!fields.title) return 'Error: title is required.';
+      const problem = checkGoal({ text: `${fields.title} ${fields.description || ''}`, deadline: fields.deadline, today, language: 'en' });
+      if (problem) return `Error: goal not created. ${problem.message} Tell the user this plainly and suggest a realistic target${problem.suggestions.length ? ` (e.g. ${problem.suggestions.join(' / ')})` : ''}; create the goal only after they agree.`;
       const id = 'goal_' + crypto.randomUUID();
       await db.prepare(`INSERT INTO goals (id, user_id, title, description, deadline, estimated_minutes, priority, status, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`)
@@ -606,6 +617,7 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
 
   const runToolLoop = async (messages, ctx) => {
     let reply = '';
+    let form = null;
     for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
       const data = await callGroqResilient(messages, ctx);
       const msg = data.choices?.[0]?.message || {};
@@ -614,10 +626,20 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
       messages.push({ role: 'assistant', content: msg.content || '', ...(calls.length ? { tool_calls: calls } : {}) });
       if (calls.length === 0) break;
       for (const call of calls) {
+        if (call.function?.name === 'show_form') {
+          const args = parseJSON(call.function.arguments) || {};
+          form = FORMS.includes(args.form) ? args.form : 'routine';
+          messages.push({ role: 'tool', tool_call_id: call.id, content: 'Form shown. Wait for the user to fill it in.' });
+          continue;
+        }
         const result = await runTool(db, user, call.function?.name, call.function?.arguments, changes, tz, null);
         messages.push({ role: 'tool', tool_call_id: call.id, content: result });
       }
+      if (form) break; // đã hiện phiếu: dừng, chờ người dùng điền
     }
+    // Model quên gọi show_form mà vẫn hỏi giờ giấc / trình độ bằng chữ: tự gắn phiếu tương ứng
+    if (!form) form = formAskedInText(reply, P.readIntake(user));
+    if (form && !reply) reply = formPrompt(form, language);
     if (!reply) {
       // Chỉ báo "xong" khi thật sự có thay đổi; không thì nói rõ là chưa làm được
       const changed = Object.values(changes).some(Boolean);
@@ -625,7 +647,7 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
         ? (language === 'en' ? 'Done! I have updated your planner.' : 'Xong rồi! Mình đã cập nhật lịch của bạn.')
         : (language === 'en' ? "I couldn't do that this time. Could you say it another way?" : 'Lần này mình chưa làm được. Bạn nói lại cụ thể hơn giúp mình nhé.');
     }
-    return { reply, type: 'llm_response', tasksChanged: changes, provider: ctx.provider };
+    return { reply, type: 'llm_response', tasksChanged: changes, provider: ctx.provider, form };
   };
 
   const run = draft ? runDraft : runToolLoop;
@@ -647,6 +669,30 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
     console.error('[LifeCare AI] Gemini call failed:', err.message);
     return errorResult(firstErr || err);
   }
+}
+
+/**
+ * Câu trả lời đang hỏi người dùng gõ giờ ngủ / giờ học / trình độ? Trả về phiếu nên hiện (hoặc null).
+ * Chỉ bắt khi là câu hỏi (có dấu ?) để không gắn phiếu vào câu kể bình thường.
+ */
+function formAskedInText(reply, intake) {
+  const text = String(reply || '').toLowerCase();
+  if (!text.includes('?')) return null;
+  const i = intake || {};
+  const asksRoutine = /(mấy giờ|giờ nào|lúc nào|khi nào|what time|when do you).{0,40}(ngủ|thức|dậy|đi học|tan học|đi làm|tan làm|sleep|wake|bed|school|work)|(ngủ|thức dậy|dậy|đi học|đi làm|sleep|wake up|go to bed).{0,30}(mấy giờ|lúc nào|giờ nào|what time)|giờ (ngủ|thức dậy|đi học|học trên lớp|làm việc) của bạn/;
+  const asksFocus = /(tập trung|focus).{0,40}(lúc nào|khi nào|bao lâu|how long|when)|mỗi ngày.{0,30}(bao nhiêu|mấy) (phút|tiếng|giờ)|how (much time|many minutes|many hours).{0,20}(a|per) day/;
+  const asksGoal = /(trình độ|điểm|band|level|mức).{0,20}(hiện tại|bây giờ|current|now)|(hiện tại|current).{0,20}(trình độ|điểm|band|level)|(hạn chót|deadline|khi nào.{0,20}(thi|đạt)|(thi|đạt|hoàn thành).{0,25}(khi nào|lúc nào|bao giờ))/;
+  if (asksRoutine.test(text) && !(i.wake && i.sleep && /ngủ|thức|dậy|sleep|wake|bed/.test(text) && !/đi học|đi làm|school|work/.test(text))) return 'routine';
+  if (asksGoal.test(text)) return 'goal';
+  if (asksFocus.test(text)) return 'focus';
+  return null;
+}
+
+function formPrompt(form, language) {
+  const en = language === 'en';
+  if (form === 'routine') return en ? 'Fill in your hours below so I keep sleep and class/work time free.' : 'Bạn điền giờ giấc ở phiếu dưới đây, mình sẽ không xếp việc vào giờ ngủ hay giờ học/làm.';
+  if (form === 'focus') return en ? 'Pick your focus time and daily time below.' : 'Bạn chọn giờ tập trung và thời gian mỗi ngày ở phiếu dưới đây nhé.';
+  return en ? 'Tell me about the goal in the form below.' : 'Bạn điền mục tiêu ở phiếu dưới đây để mình lập kế hoạch vừa sức nhé.';
 }
 
 /** Đọc JSON {reply, tasks} model trả về, kiểm tra từng việc, bỏ việc trùng giờ. */

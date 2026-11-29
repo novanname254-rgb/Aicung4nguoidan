@@ -1821,3 +1821,91 @@ body.studio-open { overflow: hidden; }
 .tip-box ul { margin: 0 0 8px 18px; }
 .tip-box li { margin-bottom: 2px; }
 .tip-box .link-btn { font-size: 0.82rem; }
+
+/* ===================== Phiếu điền trong khung chat (chat-forms.js) =====================
+   Một phiếu là một tin nhắn của AI: nền thẻ, góc dưới-trái nhọn như bong bóng chat.
+   Điểm nhấn duy nhất là dải 24 giờ trong phiếu giờ giấc; còn lại giữ yên. */
+.chat-msg.has-form { max-width: 100%; width: 100%; padding: 0; background: transparent; }
+.cf {
+  display: grid; gap: 14px; padding: 16px;
+  background: var(--bg-card); color: var(--text-main);
+  border: 1px solid var(--border-color); border-radius: 18px 18px 18px 6px;
+  box-shadow: var(--shadow-sm);
+}
+.studio-msgs .cf { align-self: stretch; max-width: 560px; }
+.cf-lead { margin: 0; font-size: 0.9rem; line-height: 1.5; color: var(--text-heading); }
+.cf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.cf-field { display: grid; gap: 5px; }
+.cf-field > span { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
+.cf-field em { font-style: normal; font-weight: 500; opacity: 0.75; }
+.cf input[type="time"], .cf input[type="text"], .cf input[type="date"] {
+  width: 100%; font: inherit; font-size: 0.92rem; color: var(--text-main);
+  padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-main);
+  font-variant-numeric: tabular-nums;
+}
+.cf input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 24%, transparent); }
+.cf-set { border: 0; margin: 0; padding: 0; min-width: 0; }
+.cf-set legend { padding: 0; margin-bottom: 8px; font-size: 0.78rem; font-weight: 600; color: var(--text-muted); }
+.cf-pills { display: flex; flex-wrap: wrap; gap: 6px; transition: opacity 0.2s; }
+.cf-pills.muted { opacity: 0.45; }
+.cf-pill { position: relative; }
+.cf-pill input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.cf-pill span {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 34px; padding: 0 14px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-full); background: var(--bg-card);
+  font-size: 0.84rem; font-weight: 600; color: var(--text-main); cursor: pointer; user-select: none;
+}
+.cf-days .cf-pill span { padding: 0 10px; }
+.cf-pill input:checked + span { background: var(--primary); border-color: var(--primary); color: #fff; }
+.cf-pill input:focus-visible + span { outline: 3px solid var(--primary); outline-offset: 2px; }
+.cf-pill:hover input:not(:checked) + span { border-color: var(--primary); color: var(--primary); }
+.cf-date { margin-top: 8px; max-width: 200px; }
+
+/* Dải 24 giờ: ngủ / học-làm / còn trống, cập nhật khi đổi giờ */
+.cf-preview { padding: 12px 12px 10px; border-radius: 14px; background: var(--bg-main); }
+.cf-strip {
+  position: relative; height: 24px; border-radius: 8px; overflow: hidden;
+  background: color-mix(in srgb, var(--secondary) 45%, var(--bg-card));
+}
+.cf-seg { position: absolute; top: 0; bottom: 0; transition: left 0.25s ease, width 0.25s ease; }
+.cf-seg.sleep { background: var(--blk-sleep-fg); }
+.cf-seg.busy { background: var(--primary); }
+.cf-ticks { display: flex; justify-content: space-between; margin-top: 4px; font-size: 0.68rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cf-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.74rem; color: var(--text-muted); }
+.cf-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.cf-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.cf-legend i.sleep { background: var(--blk-sleep-fg); }
+.cf-legend i.busy { background: var(--primary); }
+.cf-legend i.free { background: color-mix(in srgb, var(--secondary) 45%, var(--bg-card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--secondary) 80%, transparent); }
+.cf-note { margin: 8px 0 0; font-size: 0.8rem; line-height: 1.45; color: var(--text-main); }
+.cf-note.warn { color: var(--warn); }
+
+/* Kiểm tra mục tiêu ngay khi gõ */
+.cf-check:empty { display: none; }
+.cf-check { padding: 10px 12px; border-radius: 12px; font-size: 0.82rem; line-height: 1.45; }
+.cf-check p { margin: 0; }
+.cf-check.impossible { background: var(--bad-bg); color: var(--bad); }
+.cf-check.unrealistic { background: var(--warn-bg); color: var(--warn); }
+.cf-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cf-chip {
+  font: inherit; font-size: 0.8rem; font-weight: 600; padding: 6px 12px; cursor: pointer;
+  border-radius: var(--radius-full); border: 1px solid currentColor; background: var(--bg-card); color: inherit;
+}
+.impossible .cf-chip:hover { background: var(--bad); border-color: var(--bad); color: #fff; }
+.unrealistic .cf-chip:hover { background: var(--warn); border-color: var(--warn); color: #fff; }
+.cf-chip:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+.cf-error { margin: 0; font-size: 0.8rem; color: var(--bad); }
+.cf-submit {
+  width: 100%; height: 46px; border: 0; border-radius: var(--radius-full); cursor: pointer;
+  background: var(--primary); color: #fff; font: inherit; font-size: 0.92rem; font-weight: 700;
+  box-shadow: 0 10px 20px -12px color-mix(in srgb, var(--primary) 90%, transparent);
+}
+.cf-submit:hover:not(:disabled) { background: var(--primary-hover); }
+.cf-submit:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+.cf-submit:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+[data-theme="dark"] .cf-submit, [data-theme="dark"] .cf-pill input:checked + span { color: #0F172A; }
+@media (max-width: 380px) { .cf-grid { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .cf-seg, .cf-pills { transition: none; } }
+.ai-goal-suggest { margin-top: -4px; color: var(--primary); }
+.ai-goal-suggest .cf-chip:hover { background: var(--primary); border-color: var(--primary); color: #fff; }

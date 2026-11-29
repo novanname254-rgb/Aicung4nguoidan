@@ -9,6 +9,7 @@ const P = require('./server/planning');
 const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSession, deleteSession } = require('./server/auth');
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
 const { generateLLMReply, isLLMConfigured, cleanTaskFields } = require('./server/llm-assistant');
+const { checkGoal } = require('./server/goal-check');
 const { isMailConfigured, sendMail, tempPasswordEmail } = require('./server/mailer');
 
 const PORT = process.env.PORT || 3000;
@@ -1127,22 +1128,31 @@ async function routeRequest(req, res) {
         let aiResult = checkCrisisOrEmergency(userMessage.toLowerCase());
         if (aiResult && !aiResult.isCrisis && isLLMConfigured()) aiResult = null; // câu hỏi y tế: để LLM trả lời có giới hạn
 
-        // Màn hình "Tạo lịch trình" khi chưa cấu hình AI: kiểm tra mục tiêu rồi lập bản nháp đơn giản.
-        if (!aiResult && intent === 'create_schedule' && !isLLMConfigured()) {
-          const plan = body.plan && typeof body.plan === 'object' ? body.plan : {};
-          const problem = P.unrealisticGoal(plan.goal || userMessage);
-          if (problem) {
-            aiResult = { reply: problem, type: 'local', draftTasks: Array.isArray(body.draft) ? body.draft : [] };
-          } else {
-            const draftTasks = await P.simpleDraft(db, user, plan, tz);
+        // Mục tiêu vượt thang điểm / quá nhanh (IELTS 10.0, giảm 10 kg trong 2 tuần...): trả lời ngay bằng luật cố định,
+        // không để AI tự quyết (model có thể bỏ qua lời dặn trong prompt và vẫn lập lịch).
+        const plan = body.plan && typeof body.plan === 'object' ? body.plan : {};
+        if (!aiResult) {
+          const today = P.localNow(tz).date;
+          const goalText = intent === 'create_schedule' ? (plan.goal || userMessage) : userMessage;
+          const check = checkGoal({ text: goalText, current: plan.current || '', deadline: intent === 'create_schedule' ? plan.deadline : '', today, language });
+          if (check) {
             aiResult = {
-              reply: draftTasks.length
-                ? `Mình đã xếp ${draftTasks.length} buổi cho "${plan.goal || 'mục tiêu'}" vào giờ còn trống, không trùng lịch có sẵn. Xem bên phải, thấy ổn thì bấm "Áp dụng vào thời gian biểu".`
-                : 'Không còn khoảng trống đủ dài trong những ngày này. Hãy giảm thời gian mỗi ngày hoặc kéo dài thời hạn.',
-              type: 'local',
-              draftTasks
+              reply: check.message, type: 'goal_check', goalCheck: check,
+              draftTasks: intent === 'create_schedule' ? (Array.isArray(body.draft) ? body.draft : []) : null
             };
           }
+        }
+
+        // Màn hình "Tạo lịch trình" khi chưa cấu hình AI: lập bản nháp đơn giản.
+        if (!aiResult && intent === 'create_schedule' && !isLLMConfigured()) {
+          const draftTasks = await P.simpleDraft(db, user, plan, tz);
+          aiResult = {
+            reply: draftTasks.length
+              ? `Mình đã xếp ${draftTasks.length} buổi cho "${plan.goal || 'mục tiêu'}" vào giờ còn trống, không trùng lịch có sẵn. Xem bên phải, thấy ổn thì bấm "Áp dụng vào thời gian biểu".`
+              : 'Không còn khoảng trống đủ dài trong những ngày này. Hãy giảm thời gian mỗi ngày hoặc kéo dài thời hạn.',
+            type: 'local',
+            draftTasks
+          };
         }
 
         if (!aiResult && isLLMConfigured()) {
@@ -1174,6 +1184,8 @@ async function routeRequest(req, res) {
           suggestedTasks: aiResult.suggestedTasks || [],
           tasksChanged: aiResult.tasksChanged || null,
           draftTasks: aiResult.draftTasks || null,
+          form: aiResult.form || null,           // phiếu cần hiện trong khung chat: routine | focus | goal
+          goalCheck: aiResult.goalCheck || null, // mục tiêu không thực tế: { level, message, suggestions }
           historySince,
           llm: isLLMConfigured(),
           provider: aiResult.provider || null, // groq | gemini (gemini = Groq lỗi, đã chuyển sang dự phòng)
@@ -1432,6 +1444,21 @@ async function routeRequest(req, res) {
       // ----------------------------------------
       // 10. THỜI GIAN BIỂU CỐ ĐỊNH (TIME BLOCKS) – thiết lập một lần, tự lặp theo tuần
       // ----------------------------------------
+      // POST /api/goal/check – kiểm tra mục tiêu có thực tế không (phiếu mục tiêu gọi khi người dùng đang gõ)
+      if (pathname === '/api/goal/check' && method === 'POST') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const body = await parseBody(req);
+        const result = checkGoal({
+          text: String(body.goal || '').slice(0, 300),
+          current: String(body.current || '').slice(0, 40),
+          deadline: typeof body.deadline === 'string' ? body.deadline : '',
+          today: P.localNow(tz).date,
+          language: body.language === 'en' ? 'en' : 'vi'
+        });
+        return sendJSON(res, 200, { success: true, ok: !result, check: result });
+      }
+
       // GET/PUT /api/user/intake – phiếu thông tin lập lịch (giờ ngủ, giờ học/làm, giờ tập trung...), hỏi một lần rồi lưu lại
       if (pathname === '/api/user/intake') {
         const user = await getAuthUser(req);

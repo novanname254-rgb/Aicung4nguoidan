@@ -245,7 +245,7 @@ const CreateStudio = (() => {
         me(o.label);
         S.answers.deadline = o.days ? addDaysStr(todayLocal(), o.days) : '';
         S.answers.deadlineLabel = o.label;
-        next();
+        checkThenNext();
       });
       input.placeholder = L('Hoặc gõ ngày, ví dụ 30/12', 'Or type a date, e.g. 12/30');
     } else if (step.key === 'role') {
@@ -275,8 +275,75 @@ const CreateStudio = (() => {
 
   function next() {
     S.stepIdx++;
+    const upcoming = stepsToAsk()[S.stepIdx];
+    if (upcoming && upcoming.key === 'daily' && intakeHas('daily')) S.stepIdx++;
     renderSide();
     askCurrent();
+  }
+
+  // ------------------------------------------------------------ kiểm tra mục tiêu có thực tế không
+  async function goalProblem() {
+    try {
+      const r = await apiRequest('/api/goal/check', {
+        method: 'POST',
+        body: JSON.stringify({ goal: S.answers.goal, deadline: S.answers.deadline || '', language: AppState.language })
+      });
+      return r.check;
+    } catch (e) {
+      return null; // mất mạng: máy chủ kiểm tra lại khi lập bản nháp
+    }
+  }
+
+  /** Mục tiêu vượt thang điểm thì hỏi lại ngay, kèm gợi ý vừa sức; không đi tiếp các câu sau. */
+  async function acceptGoal(text) {
+    S.answers.goal = text;
+    S.busy = true;
+    const check = await goalProblem();
+    S.busy = false;
+    if (check && check.level === 'impossible') {
+      S.answers.goal = ''; // không ghi nhận mục tiêu ngoài thang điểm
+      return suggestGoals(check, false);
+    }
+    if (S.redoGoal) return afterRedoGoal();
+    next();
+  }
+
+  /** Sau khi có thời hạn: mục tiêu quá nhanh so với hạn thì gợi ý mức vừa sức, vẫn cho giữ nếu người dùng muốn. */
+  async function checkThenNext() {
+    S.busy = true;
+    const check = await goalProblem();
+    S.busy = false;
+    if (check) return suggestGoals(check, check.level !== 'impossible');
+    next();
+  }
+
+  function afterRedoGoal() {
+    // đổi mục tiêu sau khi AI báo không thực tế: các câu khác giữ nguyên
+    S.redoGoal = false;
+    S.stepIdx = stepsToAsk().length;
+    finishQuestions();
+  }
+
+  function suggestGoals(check, allowKeep) {
+    bot(check.message);
+    const goalIdx = Math.max(0, stepsToAsk().findIndex(s => s.key === 'goal'));
+    const atGoalStep = stepsToAsk()[S.stepIdx] && stepsToAsk()[S.stepIdx].key === 'goal';
+    const options = (check.suggestions || []).map(sg => ({ label: sg, value: sg }));
+    if (allowKeep) options.push({ label: L('Vẫn giữ mục tiêu này', 'Keep my goal'), keep: true });
+    chips(options, o => {
+      if (o.keep) { me(o.label); return S.redoGoal ? afterRedoGoal() : next(); }
+      me(o.value);
+      S.answers.goal = o.value;
+      if (!atGoalStep) { // đang ở câu thời hạn: đổi mục tiêu rồi đi tiếp
+        if (S.redoGoal) return afterRedoGoal();
+        return next();
+      }
+      if (S.redoGoal) return afterRedoGoal();
+      next();
+    });
+    S.stepIdx = atGoalStep ? goalIdx : S.stepIdx;
+    input.placeholder = L('Chọn một gợi ý, hoặc gõ mục tiêu khác', 'Pick a suggestion or type another goal');
+    renderSide();
   }
 
   // Câu trả lời gõ tay
@@ -288,13 +355,7 @@ const CreateStudio = (() => {
     clearChips();
     if (step.key === 'goal') {
       me(text);
-      S.answers.goal = text;
-      if (S.redoGoal) { // đổi lại mục tiêu sau khi AI báo không thực tế: các câu khác giữ nguyên
-        S.redoGoal = false;
-        S.stepIdx = stepsToAsk().length;
-        return finishQuestions();
-      }
-      return next();
+      return acceptGoal(text);
     }
     if (step.key === 'deadline') {
       me(text);
@@ -309,7 +370,7 @@ const CreateStudio = (() => {
         S.answers.deadline = '';
       }
       S.answers.deadlineLabel = text;
-      return next();
+      return checkThenNext();
     }
     if (step.key === 'daily') {
       const n = Number((text.match(/\d+/) || [])[0]);
@@ -330,73 +391,26 @@ const CreateStudio = (() => {
   }
 
   // ------------------------------------------------------------ phiếu điền ngay trong khung chat
-  function routineForm() {
-    const d = { ...ROLE_DEFAULTS[(S.intake && S.intake.role) || 'student'], ...(S.intake || {}) };
-    const box = document.createElement('form');
-    box.className = 'studio-form';
-    box.innerHTML = `
-      <div class="sf-row">
-        <label>${L('Thức dậy', 'Wake up')}<input type="time" name="wake" class="form-control" value="${esc(d.wake)}" required /></label>
-        <label>${L('Đi ngủ', 'Bedtime')}<input type="time" name="sleep" class="form-control" value="${esc(d.sleep)}" required /></label>
-      </div>
-      <div class="sf-row">
-        <label>${L('Bận học / làm từ', 'Busy from')}<input type="time" name="busy_start" class="form-control" value="${esc(d.busy_start)}" /></label>
-        <label>${L('đến', 'to')}<input type="time" name="busy_end" class="form-control" value="${esc(d.busy_end)}" /></label>
-      </div>
-      <fieldset class="sf-days"><legend>${L('Những ngày bận', 'Busy days')}</legend>
-        ${DAY_ORDER.map(k => `<label class="sf-day"><input type="checkbox" name="days" value="${k}" ${(d.busy_days || []).includes(k) ? 'checked' : ''} /><span>${DAY_SHORT[k]}</span></label>`).join('')}
-      </fieldset>
-      <p class="sf-hint">${L('Để trống giờ bận nếu bạn không đi học hay đi làm cố định.', 'Leave busy hours empty if you have no fixed classes or work.')}</p>
-      <button type="submit" class="btn btn-primary">${L('Lưu giờ giấc', 'Save hours')}</button>`;
-    box.addEventListener('submit', e => {
-      e.preventDefault();
-      const f = new FormData(box);
-      const busyStart = f.get('busy_start'), busyEnd = f.get('busy_end');
-      if (busyStart && busyEnd && busyEnd <= busyStart) {
-        bot(L('Giờ kết thúc bận phải sau giờ bắt đầu.', 'Busy end must be after busy start.'));
-        return;
+  function mountForm(kind, onDone) {
+    const box = ChatForms.build(kind, {
+      values: S.intake || {},
+      lead: false,
+      onSubmit: (v, summary) => {
+        S.intake = { ...(S.intake || {}), ...v };
+        box.remove();
+        me(summary);
+        saveIntake();
+        onDone();
       }
-      S.intake = {
-        ...(S.intake || {}),
-        wake: f.get('wake'), sleep: f.get('sleep'),
-        busy_start: busyStart || null, busy_end: busyEnd || null,
-        busy_days: busyStart && busyEnd ? f.getAll('days') : []
-      };
-      box.remove();
-      me(L(`Dậy ${S.intake.wake}, ngủ ${S.intake.sleep}`, `Up ${S.intake.wake}, bed ${S.intake.sleep}`) +
-        (S.intake.busy_start ? L(`; bận ${S.intake.busy_start}–${S.intake.busy_end} ${daysText(S.intake.busy_days)}`, `; busy ${S.intake.busy_start}–${S.intake.busy_end} ${daysText(S.intake.busy_days)}`) : ''));
-      saveIntake();
-      next();
     });
+    box.classList.add('studio-form');
     msgs.appendChild(box);
     msgs.scrollTop = msgs.scrollHeight;
-    box.querySelector('input').focus();
+    box.querySelector('input')?.focus({ preventScroll: true });
   }
-
-  function focusForm() {
-    const cur = S.intake || {};
-    const box = document.createElement('form');
-    box.className = 'studio-form';
-    box.innerHTML = `
-      <fieldset class="sf-pills"><legend>${L('Tập trung tốt nhất', 'Best focus')}</legend>
-        ${Object.entries(FOCUS).map(([k, v]) => `<label><input type="radio" name="focus_time" value="${k}" ${(cur.focus_time || 'evening') === k ? 'checked' : ''} /><span>${lbl(v)}</span></label>`).join('')}
-      </fieldset>
-      <fieldset class="sf-pills"><legend>${L('Mỗi lần tập trung được', 'Each focus session')}</legend>
-        ${[25, 45, 60, 90].map(m => `<label><input type="radio" name="focus_minutes" value="${m}" ${(cur.focus_minutes || 45) === m ? 'checked' : ''} /><span>${m} ${L('phút', 'min')}</span></label>`).join('')}
-      </fieldset>
-      <button type="submit" class="btn btn-primary">${L('Lưu', 'Save')}</button>`;
-    box.addEventListener('submit', e => {
-      e.preventDefault();
-      const f = new FormData(box);
-      S.intake = { ...(S.intake || {}), focus_time: f.get('focus_time'), focus_minutes: Number(f.get('focus_minutes')) };
-      box.remove();
-      me(`${lbl(FOCUS[S.intake.focus_time])}, ${S.intake.focus_minutes} ${L('phút mỗi lần', 'min per session')}`);
-      saveIntake();
-      next();
-    });
-    msgs.appendChild(box);
-    msgs.scrollTop = msgs.scrollHeight;
-  }
+  const routineForm = () => mountForm('routine', next);
+  // Phiếu giờ tập trung hỏi luôn thời gian mỗi ngày, nên câu "Thời gian mỗi ngày" được bỏ qua
+  const focusForm = () => mountForm('focus', next);
 
   async function saveIntake() {
     try {
@@ -661,44 +675,17 @@ const CreateStudio = (() => {
 // ================================================================ phiếu giờ giấc trong khung chat AI (nút ✨ trên thanh trên cùng)
 // Khi người dùng chưa điền giờ ngủ / giờ học, chế độ "Lịch Trình" hiện phiếu ngay trong khung chat,
 // để AI khỏi hỏi từng mốc giờ và người dùng khỏi phải gõ.
+let drawerFormPending = false; // nút ✨ và nút "Lịch Trình" có thể gọi cùng lúc: chỉ hiện một phiếu
 async function maybeShowDrawerIntakeForm() {
   const area = document.getElementById('aiChatMessages');
-  if (!area || area.querySelector('.drawer-intake')) return;
-  let intake = null;
-  try { intake = (await apiRequest('/api/user/intake')).intake; } catch (e) { return; }
-  if (intake && intake.wake && intake.sleep) return;
-  const box = document.createElement('form');
-  box.className = 'studio-form drawer-intake';
-  box.innerHTML = `
-    <p class="sf-title">${L('Cho mình biết giờ giấc của bạn để không xếp việc vào giờ ngủ hay giờ học:', 'Tell me your hours so nothing lands on sleep or class time:')}</p>
-    <div class="sf-row">
-      <label>${L('Thức dậy', 'Wake up')}<input type="time" name="wake" class="form-control" value="06:30" required /></label>
-      <label>${L('Đi ngủ', 'Bedtime')}<input type="time" name="sleep" class="form-control" value="23:00" required /></label>
-    </div>
-    <div class="sf-row">
-      <label>${L('Bận từ', 'Busy from')}<input type="time" name="busy_start" class="form-control" value="07:00" /></label>
-      <label>${L('đến', 'to')}<input type="time" name="busy_end" class="form-control" value="11:30" /></label>
-    </div>
-    <fieldset class="sf-days"><legend>${L('Những ngày bận', 'Busy days')}</legend>
-      ${['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((k, i) => `<label class="sf-day"><input type="checkbox" name="days" value="${k}" ${i < 5 ? 'checked' : ''} /><span>${DAY_SHORT[k]}</span></label>`).join('')}
-    </fieldset>
-    <button type="submit" class="btn btn-primary">${L('Lưu giờ giấc', 'Save hours')}</button>`;
-  box.addEventListener('submit', async e => {
-    e.preventDefault();
-    const f = new FormData(box);
-    const bs = f.get('busy_start'), be = f.get('busy_end');
-    const next = { ...(intake || {}), wake: f.get('wake'), sleep: f.get('sleep'), busy_start: bs || null, busy_end: be || null, busy_days: bs && be ? f.getAll('days') : [] };
-    try {
-      const r = await apiRequest('/api/user/intake', { method: 'PUT', body: JSON.stringify({ intake: next }) });
-      if (r.user && AppState.user) AppState.user.psych_profile = r.user.psych_profile;
-      box.remove();
-      appendChatBubble('assistant', L('Đã lưu giờ giấc. Giờ bạn cứ nhắn việc cần xếp, mình sẽ tránh các giờ này.', 'Saved. Tell me what to schedule and I will avoid those hours.'));
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  });
-  area.appendChild(box);
-  area.scrollTop = area.scrollHeight;
+  if (!area || drawerFormPending || area.querySelector('.has-form')) return;
+  drawerFormPending = true;
+  try {
+    const intake = await ChatForms.loadIntake();
+    if (!(intake && intake.wake && intake.sleep)) await ChatForms.showInDrawer('routine', { continueChat: false });
+  } finally {
+    drawerFormPending = false;
+  }
 }
 
 function bindCreateStudio() {
