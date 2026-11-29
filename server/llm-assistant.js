@@ -56,7 +56,7 @@ Context: each request starts with a compact <app_state> (hidden from the user): 
 
 Tools: list_tasks, find_free_slots ("study" = free time inside study blocks), add_tasks, update_task, delete_task, create_goal, update_goal, log_progress, add_disruption. Change data only when the user asks or clearly agrees (or the stated purpose implies it); ask if unclear. Never invent ids. Dates YYYY-MM-DD, times HH:MM 24h; categories Study, Work, Exercise, Personal, Rest, Other; priority low/medium/high.
 
-Intake: <app_state> has an "intake" line with the user's saved sleep/wake time, school/work hours and days, best focus time, max focus minutes and daily minutes for goals. Use it. Never ask the user to type times, hours or levels in the chat: when you need them, call show_form and the app shows a form inside the chat. Forms: "routine" = wake/sleep time and school/work hours and days; "focus" = best focus time, session length, minutes per day; "goal" = what the goal is, current level, deadline. Call show_form when the intake line lacks what you need (e.g. wake=- or sleep=-), or when the user wants to plan a new goal and hasn't given its current level and deadline. Alongside it, write ONE short sentence asking them to fill the form, then stop; don't also list the questions. The user's answers come back as their next message.
+Intake: <app_state> has an "intake" line with the user's saved sleep/wake time, school/work hours and days, best focus time, max focus minutes and daily minutes for goals. Use it. Never ask the user to type times, hours or levels in the chat, not even as a bullet list or one question at a time (wake time, bedtime, school/work hours): when you need any of them, call show_form once and the app shows a form inside the chat that collects them all. Forms: "routine" = wake/sleep time and school/work hours and days; "focus" = best focus time, session length, minutes per day; "goal" = what the goal is, current level, deadline. Call show_form when the intake line lacks what you need (e.g. wake=- or sleep=-), or when the user wants to plan a new goal and hasn't given its current level and deadline. Alongside it, write ONE short sentence asking them to fill the form, then stop; don't also list the questions. The user's answers come back as their next message.
 
 Realism: before planning a goal, check it is possible and realistic. Examples: IELTS bands go 0-9.0 in steps of 0.5 (no 10.0), TOEIC max 990, TOEFL iBT max 120, SAT max 1600, JLPT N5-N1, HSK 1-9, school tests max 10 (three-subject total max 30); safe weight loss is about 0.5-1 kg per week; IELTS rises about 0.5 band per 6-8 weeks of steady study; a beginner cannot become fluent in a month. If a goal is impossible or unrealistic for the deadline, say so plainly and propose a realistic target (e.g. "IELTS 9.0 is the maximum; from 5.5, 6.5 in 3 months is realistic") and do NOT create the goal or its tasks until the user agrees to a realistic one. create_goal and add_tasks reject impossible targets.
 
@@ -638,8 +638,9 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
       if (form) break; // đã hiện phiếu: dừng, chờ người dùng điền
     }
     // Model quên gọi show_form mà vẫn hỏi giờ giấc / trình độ bằng chữ: tự gắn phiếu tương ứng
-    if (!form) form = formAskedInText(reply, P.readIntake(user));
-    if (form && !reply) reply = formPrompt(form, language);
+    if (!form) form = formAskedInText(reply);
+    // Đã có phiếu thì bỏ các câu hỏi giờ giấc model vẫn viết ra, để người dùng chỉ cần điền phiếu
+    if (form) reply = withoutFormQuestions(reply, form, language);
     if (!reply) {
       // Chỉ báo "xong" khi thật sự có thay đổi; không thì nói rõ là chưa làm được
       const changed = Object.values(changes).some(Boolean);
@@ -673,19 +674,59 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
 
 /**
  * Câu trả lời đang hỏi người dùng gõ giờ ngủ / giờ học / trình độ? Trả về phiếu nên hiện (hoặc null).
- * Chỉ bắt khi là câu hỏi (có dấu ?) để không gắn phiếu vào câu kể bình thường.
+ * Chỉ bắt khi đang hỏi / nhờ người dùng cho biết (dấu ?, "cho mình biết", "let me know"...),
+ * để không gắn phiếu vào câu kể bình thường.
  */
-function formAskedInText(reply, intake) {
+// Lời hỏi / nhờ người dùng trả lời (kể cả khi model không dùng dấu ?)
+const ASK_CUE = /\?|cho (mình|tôi|em|bot|ai) (biết|xin)|(hãy|vui lòng|làm ơn) (cho|chia sẻ|điền|nhập|ghi)|bạn (hãy |có thể |vui lòng )?(điền|nhập|gõ|ghi|kể|chia sẻ|liệt kê|trả lời)|mình cần (biết|thêm)|let me know|tell me|please (share|provide|enter|list|fill)|could you (share|tell|provide)|i need to know/;
+// Các mốc trong ngày mà phiếu "routine" đã có ô điền
+const ROUTINE_ANCHORS = [
+  /thức dậy|ngủ dậy|giờ dậy|dậy lúc|wake/,
+  /đi ngủ|giờ ngủ|ngủ lúc|lên giường|bed ?time|go to bed|\bsleep/,
+  /đi học|tan học|học trên lớp|lịch học|giờ học|vào học|\bschool|\bclass/,
+  /đi làm|tan làm|giờ làm|lịch làm|ca làm|làm việc từ|vào làm|work hours|working hours|\bwork\b|\bshift/
+];
+// Đã nêu giờ cụ thể (VD "ngủ lúc 23:00, ổn không?") là đang đề xuất, không phải hỏi giờ
+const HAS_CLOCK = /\b\d{1,2}\s*(:\d{2}|h\d{0,2}\b|giờ\b|am\b|pm\b)/;
+const ASKS_ROUTINE = /(mấy giờ|giờ nào|lúc nào|khi nào|what time|when do you).{0,40}(ngủ|thức|dậy|đi học|tan học|đi làm|tan làm|làm việc|sleep|wake|bed|school|class|work)|(ngủ|thức dậy|dậy|đi học|tan học|đi làm|tan làm|sleep|wake up|go to bed|start work|finish work).{0,30}(mấy giờ|lúc nào|giờ nào|khi nào|what time)|(giờ|khung giờ|lịch) (ngủ|thức dậy|đi ngủ|đi học|học trên lớp|làm việc|đi làm|học|làm) (của bạn|thế nào|ra sao|như thế nào)/;
+const ASKS_FOCUS = /(tập trung|focus).{0,40}(lúc nào|khi nào|bao lâu|how long|when)|mỗi ngày.{0,30}(bao nhiêu|mấy) (phút|tiếng|giờ)|how (much time|many minutes|many hours).{0,20}(a|per) day/;
+const ASKS_GOAL = /(trình độ|điểm|band|level|mức).{0,20}(hiện tại|bây giờ|current|now)|(hiện tại|current).{0,20}(trình độ|điểm|band|level)|(hạn chót|deadline|khi nào.{0,20}(thi|đạt)|(thi|đạt|hoàn thành).{0,25}(khi nào|lúc nào|bao giờ))/;
+
+const routineAnchorCount = text => ROUTINE_ANCHORS.filter(re => re.test(text)).length;
+const asksRoutineIn = text => ASKS_ROUTINE.test(text) || (routineAnchorCount(text) >= 2 && !HAS_CLOCK.test(text));
+
+function formAskedInText(reply) {
   const text = String(reply || '').toLowerCase();
-  if (!text.includes('?')) return null;
-  const i = intake || {};
-  const asksRoutine = /(mấy giờ|giờ nào|lúc nào|khi nào|what time|when do you).{0,40}(ngủ|thức|dậy|đi học|tan học|đi làm|tan làm|sleep|wake|bed|school|work)|(ngủ|thức dậy|dậy|đi học|đi làm|sleep|wake up|go to bed).{0,30}(mấy giờ|lúc nào|giờ nào|what time)|giờ (ngủ|thức dậy|đi học|học trên lớp|làm việc) của bạn/;
-  const asksFocus = /(tập trung|focus).{0,40}(lúc nào|khi nào|bao lâu|how long|when)|mỗi ngày.{0,30}(bao nhiêu|mấy) (phút|tiếng|giờ)|how (much time|many minutes|many hours).{0,20}(a|per) day/;
-  const asksGoal = /(trình độ|điểm|band|level|mức).{0,20}(hiện tại|bây giờ|current|now)|(hiện tại|current).{0,20}(trình độ|điểm|band|level)|(hạn chót|deadline|khi nào.{0,20}(thi|đạt)|(thi|đạt|hoàn thành).{0,25}(khi nào|lúc nào|bao giờ))/;
-  if (asksRoutine.test(text) && !(i.wake && i.sleep && /ngủ|thức|dậy|sleep|wake|bed/.test(text) && !/đi học|đi làm|school|work/.test(text))) return 'routine';
-  if (asksGoal.test(text)) return 'goal';
-  if (asksFocus.test(text)) return 'focus';
+  if (!ASK_CUE.test(text)) return null;
+  if (asksRoutineIn(text)) return 'routine';
+  if (ASKS_GOAL.test(text)) return 'goal';
+  if (ASKS_FOCUS.test(text)) return 'focus';
   return null;
+}
+
+/**
+ * Bỏ những dòng hỏi giờ giấc mà phiếu đã có ô điền (câu hỏi, gạch đầu dòng "- Giờ đi ngủ:", câu dẫn
+ * "Mình cần biết:"), giữ phần còn lại của câu trả lời và thêm một câu mời điền phiếu.
+ */
+function withoutFormQuestions(reply, form, language) {
+  const prompt = formPrompt(form, language);
+  const text = String(reply || '').trim();
+  if (!text) return prompt;
+  const asks = form === 'routine' ? asksRoutineIn : form === 'goal' ? (t => ASKS_GOAL.test(t)) : (t => ASKS_FOCUS.test(t));
+  const isItem = line => /^\s*([-•*–]|\d+[.)])\s+/.test(line);
+  const mentions = line => form === 'routine' ? routineAnchorCount(line) > 0 : asks(line);
+  const lines = text.split('\n');
+  const kept = [];
+  for (const line of lines) {
+    const l = line.toLowerCase();
+    const isQuestion = ASK_CUE.test(l) && (asks(l) || mentions(l));
+    if (isQuestion || (isItem(line) && mentions(l))) continue;
+    kept.push(line);
+  }
+  // Câu dẫn còn lại ở cuối ("Để xếp lịch, mình cần biết:") cũng bỏ, vì danh sách phía sau đã bị bỏ
+  while (kept.length && (/:\s*$/.test(kept[kept.length - 1]) || !kept[kept.length - 1].trim())) kept.pop();
+  const rest = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return rest ? `${rest}\n\n${prompt}` : prompt;
 }
 
 function formPrompt(form, language) {
@@ -762,4 +803,4 @@ function cleanDraft(list) {
 
 const isLLMConfigured = () => hasGroq() || hasGemini();
 
-module.exports = { generateLLMReply, isLLMConfigured, cleanTaskFields, INTENT_HINTS };
+module.exports = { generateLLMReply, isLLMConfigured, cleanTaskFields, INTENT_HINTS, formAskedInText, withoutFormQuestions };
