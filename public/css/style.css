@@ -2457,3 +2457,32 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 .push-row p { margin: 4px 0 0; font-size: 0.82rem; }
 .push-row .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .push-row [hidden] { display: none !important; }
+
+/* ==========================================================
+   Tour hướng dẫn (tô sáng từng chỗ)
+   ========================================================== */
+.tour-root { position: fixed; inset: 0; z-index: 1150; }
+.tour-block { position: absolute; inset: 0; }
+.tour-root.centered .tour-block { background: rgba(15, 23, 42, 0.55); }
+.tour-spot {
+  position: fixed; pointer-events: none; border-radius: 14px;
+  box-shadow: 0 0 0 4px var(--primary), 0 0 0 9999px rgba(15, 23, 42, 0.55);
+  transition: left 0.25s ease, top 0.25s ease, width 0.25s ease, height 0.25s ease;
+}
+.tour-spot[hidden] { display: none; }
+.tour-card {
+  position: fixed; width: min(340px, calc(100vw - 24px)); padding: 16px 16px 14px;
+  background: var(--bg-card); color: var(--text-main); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+  transition: left 0.25s ease, top 0.25s ease;
+}
+.tour-root.centered .tour-card { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); }
+.tour-card:focus { outline: none; }
+.tour-count { margin: 0 0 4px; font-size: 0.75rem; font-weight: 700; color: var(--primary); }
+.tour-title { margin: 0 0 6px; font-size: 1.05rem; font-weight: 800; color: var(--text-heading); }
+.tour-text { margin: 0 0 14px; font-size: 0.88rem; line-height: 1.5; color: var(--text-main); }
+.tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tour-actions span { display: flex; gap: 6px; }
+.tour-actions .btn { min-height: 40px; padding: 0 16px; }
+.tour-skip { border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; padding: 6px 4px; }
+.tour-skip[hidden] { visibility: hidden; display: inline; }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card { transition: none; } }
