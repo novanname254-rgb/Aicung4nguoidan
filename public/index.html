@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261129m" />
+  <link rel="stylesheet" href="/css/style.css?v=20261129n" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -1213,10 +1213,33 @@
   <!-- AI WELLNESS ASSISTANT CHAT DRAWER -->
   <div class="ai-chat-drawer" id="aiChatDrawer">
     <div class="ai-header">
-      <h4>
-        <span>✨</span> <span data-i18n="aiModalTitle">Trợ lý sức khỏe LifeCare AI</span>
-      </h4>
-      <button class="btn-icon" id="closeAiDrawerBtn" style="background: transparent; border: none; color: #fff;">✕</button>
+      <div class="ai-header-text">
+        <h4>
+          <span>✨</span> <span data-i18n="aiModalTitle">Trợ lý sức khỏe LifeCare AI</span>
+        </h4>
+        <span class="ai-conv-title" id="aiConvTitle">Cuộc trò chuyện mới</span>
+      </div>
+      <div class="ai-header-actions">
+        <button type="button" class="ai-head-btn" id="aiSessionsBtn" title="Các phiên chat" aria-label="Các phiên chat">☰</button>
+        <button type="button" class="ai-head-btn" id="aiNewChatBtn" title="Cuộc trò chuyện mới" aria-label="Cuộc trò chuyện mới">＋</button>
+        <button class="btn-icon ai-head-btn" id="closeAiDrawerBtn" aria-label="Đóng" style="background: transparent; border: none; color: #fff;">✕</button>
+      </div>
+    </div>
+
+    <!-- Danh sách phiên chat + điều AI ghi nhớ -->
+    <div class="ai-sessions-panel" id="aiSessionsPanel" hidden>
+      <div class="ai-sess-head">
+        <input type="search" id="aiSessionSearch" class="form-control" placeholder="Tìm theo tên hoặc nội dung…" autocomplete="off" aria-label="Tìm phiên chat" />
+        <button type="button" class="ai-sess-act" id="aiSessionsClose" aria-label="Đóng danh sách">✕</button>
+      </div>
+      <button type="button" class="ai-new-goal-btn" id="aiSessionNew">＋ Cuộc trò chuyện mới</button>
+      <div class="ai-sess-list" id="aiSessionList"></div>
+      <details class="ai-memory">
+        <summary>🧠 AI đang nhớ về bạn <span id="aiMemoryCount"></span></summary>
+        <p class="ai-sess-hint">Dùng chung cho mọi phiên chat, để AI không phải hỏi lại.</p>
+        <ul class="ai-memory-list" id="aiMemoryList"></ul>
+        <button type="button" class="ai-memory-clear" id="aiMemoryClear" hidden>Xoá hết</button>
+      </details>
     </div>
     
     <!-- AI Mode Switcher Tabs -->
@@ -1441,11 +1464,12 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261129m"></script>
-  <script src="/js/i18n-auto.js?v=20261129m"></script>
-  <script src="/js/app.js?v=20261129m"></script>
-  <script src="/js/planning-ui.js?v=20261129m"></script>
-  <script src="/js/chat-forms.js?v=20261129m"></script>
-  <script src="/js/create-studio.js?v=20261129m"></script>
+  <script src="/js/i18n.js?v=20261129n"></script>
+  <script src="/js/i18n-auto.js?v=20261129n"></script>
+  <script src="/js/app.js?v=20261129n"></script>
+  <script src="/js/planning-ui.js?v=20261129n"></script>
+  <script src="/js/chat-forms.js?v=20261129n"></script>
+  <script src="/js/create-studio.js?v=20261129n"></script>
+  <script src="/js/ai-sessions.js?v=20261129n"></script>
 </body>
 </html>

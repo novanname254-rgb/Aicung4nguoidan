@@ -12,6 +12,7 @@
 const crypto = require('node:crypto');
 const P = require('./planning');
 const { checkGoal } = require('./goal-check');
+const Conv = require('./conversations');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
@@ -54,9 +55,11 @@ const SYSTEM_PROMPT = `You are the AI assistant in LifeCare, an app for planning
 
 Context: each request starts with a compact <app_state> (hidden from the user): today, profile, fixed psychological baseline (psych), weekly time blocks (repeat every week), tasks for -2..+7 days as "id|date|time|title|category|priority|status|duration|deadline|goal", goals with progress/forecast/feasibility, disruptions, recent health and mood.
 
-Tools: list_tasks, find_free_slots ("study" = free time inside study blocks), add_tasks, update_task, delete_task, create_goal, update_goal, log_progress, add_disruption. Change data only when the user asks or clearly agrees (or the stated purpose implies it); ask if unclear. Never invent ids. Dates YYYY-MM-DD, times HH:MM 24h; categories Study, Work, Exercise, Personal, Rest, Other; priority low/medium/high.
+Tools: list_tasks, find_free_slots ("study" = free time inside study blocks), add_tasks, update_task, delete_task, create_goal, update_goal, log_progress, add_disruption, remember, forget. Change data only when the user asks or clearly agrees (or the stated purpose implies it); ask if unclear. Never invent ids. Dates YYYY-MM-DD, times HH:MM 24h; categories Study, Work, Exercise, Personal, Rest, Other; priority low/medium/high.
 
 Intake: <app_state> has an "intake" line with the user's saved sleep/wake time, school/work hours and days, best focus time(s) (may be several parts of the day), optional focus_hours (exact hours the user chose; prefer them over the parts of day), max focus minutes (session length, e.g. 30) and daily minutes for goals. Use it. If the user states hours, preferences or a goal in their own words (e.g. "I focus best in the afternoon", "30-minute sessions", "deadline in 1 month"), use what they said directly; it overrides the intake for this request. Forms are optional help, not a requirement: call show_form ("routine" = wake/sleep time and school/work hours and days; "focus" = best focus time, session length, minutes per day; "goal" = what the goal is, current level, deadline) only when you truly cannot do what was asked without that information and the user has not given it (e.g. intake has wake=- and sleep=- and they asked you to plan their week). Never show a form for a question, for advice, or for a change to something that already exists. When you need just one or two facts, ask briefly in plain text instead. When you do show a form, write ONE short sentence and stop.
+
+Memory across chats: the user can have many separate chats. <app_state> has "memory" (facts they told you in any chat, shared by all chats) and "other recent chats". Use memory naturally, as a friend who remembers (e.g. their exam date, school, how they like to be called, a condition to keep in mind), without listing it back. When the user tells you a lasting fact or preference that will matter in later chats, call remember with one short third-person sentence in the reply language (e.g. "Thi THPT ngày 26/06/2027", "Không thích học buổi sáng"); if it changes an old fact, pass that fact's id to update it. Call forget when they say something is no longer true or ask you to forget it. Don't remember passing moods, one-off tasks (they are already in the planner) or anything they ask you not to keep; never store passwords or codes. Mention it briefly only when they asked you to remember or forget something.
 
 Realism: before planning a goal, check it is possible and realistic. Examples: IELTS bands go 0-9.0 in steps of 0.5 (no 10.0), TOEIC max 990, TOEFL iBT max 120, SAT max 1600, JLPT N5-N1, HSK 1-9, school tests max 10 (three-subject total max 30); safe weight loss is about 0.5-1 kg per week; IELTS rises about 0.5 band per 6-8 weeks of steady study; a beginner cannot become fluent in a month. If a goal is impossible or unrealistic for the deadline, say so plainly and propose a realistic target (e.g. "IELTS 9.0 is the maximum; from 5.5, 6.5 in 3 months is realistic") and do NOT create the goal or its tasks until the user agrees to a realistic one. create_goal and add_tasks reject impossible targets.
 
@@ -121,7 +124,11 @@ const TOOLS = [
   }, ['minutes']),
   fn('add_disruption', 'Record a disruption; omit times for the whole day.', {
     kind: { type: 'string', enum: P.DISRUPTION_KINDS }, date: { type: 'string' }, start_time: opt('string'), end_time: opt('string'), note: opt('string')
-  }, ['kind', 'date'])
+  }, ['kind', 'date']),
+  fn('remember', 'Save (or with id, update) one lasting fact about the user, shared with all their chats.', {
+    fact: { type: 'string' }, id: opt('string')
+  }, ['fact']),
+  fn('forget', 'Delete a remembered fact by id.', { id: { type: 'string' } }, ['id'])
 ];
 
 // Schema cho Gemini: bỏ kiểu "null" (cổng OpenAI của Gemini có thể không nhận mảng kiểu); model bỏ trống trường thay vì gửi null.
@@ -468,7 +475,7 @@ async function buildAppState(db, user, language, tz, { lite = false } = {}) {
     `today: ${now.date} (${now.weekday}) ${now.time} ${now.timezone}; reply language: ${language}`,
     intakeLine(user),
     `profile: ${user.full_name}${user.personal_goals ? '; goals: ' + String(user.personal_goals).slice(0, 200) : ''}`,
-    psych ? `psych: ${Object.entries(psych).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k}=${v}`).join(', ')}` : 'psych: not set',
+    psych ? `psych: ${Object.entries(psych).filter(([, v]) => v != null && v !== '' && typeof v !== 'object').map(([k, v]) => `${k}=${v}`).join(', ')}` : 'psych: not set',
     `blocks:\n${blocks.map(b => `${b.block_type}${b.label ? ` "${b.label}"` : ''} ${b.start_time}-${b.end_time} ${daysText(b.days)}`).join('\n') || 'none'}`,
     `tasks (id|date|time|title|category|priority|status|duration|deadline|goal):\n${tasks.map(taskLine).join('\n') || 'none'}`,
     `goals:\n${goals.map(g => `${g.id} "${g.title}" deadline ${g.deadline || '-'} ${g.priority}; ${g.progress.percent}% (${g.progress.done_minutes}/${g.progress.planned_minutes}m), scheduled ahead ${g.progress.scheduled_minutes_ahead}m, forecast ${g.progress.forecast.projected_date || '-'}${g.progress.forecast.days_vs_deadline != null ? ` (${g.progress.forecast.days_vs_deadline} days vs deadline)` : ''}; feasibility ${g.progress.feasibility.level}`).join('\n') || 'none'}`,
@@ -592,17 +599,21 @@ async function aiStatus({ ping = false } = {}) {
  * Trả lời một tin nhắn. Tin nhắn của người dùng phải đã được lưu vào ai_chats trước khi gọi.
  * @returns {{ reply: string, type: string, tasksChanged: object }}
  */
-async function generateLLMReply(db, user, userMessage, { mode = 'general', language = 'vi', intent = null, tz, draftTasks = null, historySince = null } = {}) {
+async function generateLLMReply(db, user, userMessage, { mode = 'general', language = 'vi', intent = null, tz, draftTasks = null, historySince = null, conversationId = null } = {}) {
   const changes = { added: 0, updated: 0, deleted: 0, goals: 0, progress: 0, disruptions: 0 };
   // Màn hình "Tạo lịch trình": AI chỉ sửa bản nháp, người dùng bấm "Áp dụng" mới lưu.
   const draft = intent === 'create_schedule' ? cleanDraft(draftTasks) : null;
 
   // historySince: chỉ đọc tin nhắn từ mốc này (màn hình "Tạo lịch trình" mở lại thì bắt đầu sạch)
+  // conversationId: chỉ đọc tin nhắn của phiên chat đang mở (phiên khác nối qua phần "memory")
+  const convSql = conversationId ? ' AND conversation_id = ?' : '';
+  const convArgs = conversationId ? [conversationId] : [];
   const past = historySince
-    ? await db.prepare('SELECT role, message FROM ai_chats WHERE user_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT ?')
-      .all(user.id, historySince, HISTORY_LIMIT + 1)
-    : await db.prepare('SELECT role, message FROM ai_chats WHERE user_id = ? ORDER BY created_at DESC LIMIT ?')
-      .all(user.id, HISTORY_LIMIT + 1);
+    ? await db.prepare(`SELECT role, message FROM ai_chats WHERE user_id = ?${convSql} AND created_at >= ? ORDER BY created_at DESC LIMIT ?`)
+      .all(user.id, ...convArgs, historySince, HISTORY_LIMIT + 1)
+    : await db.prepare(`SELECT role, message FROM ai_chats WHERE user_id = ?${convSql} ORDER BY created_at DESC LIMIT ?`)
+      .all(user.id, ...convArgs, HISTORY_LIMIT + 1);
+  let memoryChanged = false;
   past.reverse();
   past.pop(); // bỏ tin nhắn hiện tại (đã lưu), sẽ thêm lại kèm app_state
   while (past.length && past[0].role !== 'user') past.shift();
@@ -611,6 +622,8 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
   // lite = bản gửi Gemini: không lịch sử chat (có thể chứa chuyện cảm xúc), không tên / sức khoẻ / tâm trạng
   const buildMessages = async lite => {
     let appState = await buildAppState(db, user, language, tz, { lite });
+    // Ghi nhớ chung giữa các phiên (không gửi cho Gemini, như lịch sử chat)
+    if (!lite && !draft) appState += `\n${await Conv.memoryContext(db, user.id, conversationId)}`;
     if (draft) {
       appState += `\ndraft (id|date|time|title|category|priority|duration), not saved yet:\n${draft.tasks.map(draftLine).join('\n') || 'empty'}`;
       // Gửi sẵn giờ trống 7 ngày tới để AI lập bản nháp trong MỘT lần gọi (gói miễn phí Groq ~8.000 token/phút).
@@ -660,6 +673,21 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
           messages.push({ role: 'tool', tool_call_id: call.id, content: 'Form shown. Wait for the user to fill it in.' });
           continue;
         }
+        if (call.function?.name === 'remember' || call.function?.name === 'forget') {
+          const args = parseJSON(call.function.arguments) || {};
+          let content;
+          if (call.function.name === 'forget') {
+            await Conv.deleteMemory(db, user.id, typeof args.id === 'string' && args.id ? args.id : '__none__');
+            memoryChanged = true;
+            content = 'Forgotten.';
+          } else {
+            const r = await Conv.saveMemory(db, user.id, { fact: args.fact, id: typeof args.id === 'string' && args.id ? args.id : null });
+            if (!r.error && !r.duplicate) memoryChanged = true;
+            content = r.error || (r.duplicate ? `Already remembered as ${r.id}.` : `Saved as ${r.id}.`);
+          }
+          messages.push({ role: 'tool', tool_call_id: call.id, content });
+          continue;
+        }
         const result = await runTool(db, user, call.function?.name, call.function?.arguments, changes, tz, null);
         messages.push({ role: 'tool', tool_call_id: call.id, content: result });
       }
@@ -676,11 +704,12 @@ async function generateLLMReply(db, user, userMessage, { mode = 'general', langu
     if (!reply) {
       // Chỉ báo "xong" khi thật sự có thay đổi; không thì nói rõ là chưa làm được
       const changed = Object.values(changes).some(Boolean);
-      reply = changed
+      if (!changed && memoryChanged) reply = language === 'en' ? 'Got it, I’ll remember that.' : 'Mình đã ghi nhớ rồi nhé.';
+      else reply = changed
         ? (language === 'en' ? 'Done! I have updated your planner.' : 'Xong rồi! Mình đã cập nhật lịch của bạn.')
         : (language === 'en' ? "I couldn't do that this time. Could you say it another way?" : 'Lần này mình chưa làm được. Bạn nói lại cụ thể hơn giúp mình nhé.');
     }
-    return { reply, type: 'llm_response', tasksChanged: changes, provider: ctx.provider, form };
+    return { reply, type: 'llm_response', tasksChanged: changes, provider: ctx.provider, form, memoryChanged };
   };
 
   const run = draft ? runDraft : runToolLoop;

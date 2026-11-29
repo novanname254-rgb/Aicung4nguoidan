@@ -1552,11 +1552,15 @@ async function sendAiMessage(userMsg, { intent = null, offerGoalForm = null } = 
   try {
     const res = await apiRequest('/api/ai/chat', {
       method: 'POST',
-      body: JSON.stringify({ message: userMsg, mode: AppState.aiMode, language: AppState.language, intent })
+      body: JSON.stringify({
+        message: userMsg, mode: AppState.aiMode, language: AppState.language, intent,
+        conversation_id: typeof AiSessions !== 'undefined' ? AiSessions.currentId() : null
+      })
     });
 
     loadingBubble.remove();
     const replyBubble = appendChatBubble('assistant', res.reply);
+    if (typeof AiSessions !== 'undefined') AiSessions.onReply(res);
 
     // AI cần giờ giấc / thói quen / mục tiêu: hiện phiếu ngay trong khung chat thay vì bắt người dùng gõ
     if (res.form && typeof ChatForms !== 'undefined') ChatForms.showInDrawer(res.form, { lead: false });

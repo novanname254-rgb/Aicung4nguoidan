@@ -17,7 +17,7 @@ const { encryptRows, decryptRows, encryptValue, decryptValue } = require('./cryp
 const TABLES = [
   'users', 'user_settings', 'sessions', 'password_resets',
   'goals', 'tasks', 'progress_logs', 'routine_blocks', 'disruptions',
-  'health_checkins', 'mood_checkins', 'notifications', 'ai_chats'
+  'health_checkins', 'mood_checkins', 'notifications', 'ai_conversations', 'ai_chats', 'ai_memories'
 ];
 
 const SCHEMA = `
@@ -194,12 +194,31 @@ const SCHEMA = `
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS ai_conversations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    title TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS ai_chats (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     role TEXT NOT NULL,
     message TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    conversation_id TEXT,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS ai_memories (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    fact TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
@@ -212,6 +231,9 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_mood_user_date ON mood_checkins(user_id, checkin_date);
   CREATE INDEX IF NOT EXISTS idx_notifs_user ON notifications(user_id, is_read);
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+  CREATE INDEX IF NOT EXISTS idx_chats_conv ON ai_chats(user_id, conversation_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_convs_user ON ai_conversations(user_id, updated_at);
+  CREATE INDEX IF NOT EXISTS idx_memories_user ON ai_memories(user_id);
 `;
 
 const client = createClient({ url: ':memory:' });
