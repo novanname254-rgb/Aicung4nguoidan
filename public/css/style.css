@@ -2155,3 +2155,15 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 [data-theme="dark"] .badge-rest { background: color-mix(in srgb, var(--cat-rest) 22%, var(--bg-card)); color: #BAE6FD; }
 [data-theme="dark"] .badge-other { background: color-mix(in srgb, var(--cat-other) 22%, var(--bg-card)); color: #E2E8F0; }
 .feasibility.lvl-impossible { background: var(--bad-bg); color: var(--bad); }
+
+/* Nút mở phiếu mục tiêu mới trong khung chat trợ lý AI */
+.ai-new-goal-btn {
+  margin-top: 8px; width: 100%; padding: 7px 12px; cursor: pointer;
+  border: 1px dashed var(--primary); border-radius: var(--radius-full);
+  background: transparent; color: var(--primary); font: inherit; font-size: 0.82rem; font-weight: 600;
+}
+.ai-new-goal-btn:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.ai-new-goal-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.cf-goal-presets { margin-top: 0; }
+.cf-goal-presets .cf-chip { color: var(--primary); }
+.cf-goal-presets .cf-chip:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
