@@ -133,14 +133,15 @@ async function deleteMemory(db, userId, id) {
 }
 
 /** Phần thêm vào <app_state>: điều đã nhớ + các phiên gần đây khác (để AI nối thông tin giữa các phiên). */
-async function memoryContext(db, userId, currentConversationId) {
+async function memoryContext(db, userId, currentConversationId, { titles = true } = {}) {
   const mems = await listMemories(db, userId);
-  const others = await db.prepare(`SELECT id, title, updated_at FROM ai_conversations
-    WHERE user_id = ? AND id != ? ORDER BY updated_at DESC LIMIT 5`).all(userId, currentConversationId || '');
-  return [
-    `memory (facts the user shared in earlier chats; id|fact):\n${mems.map(m => `${m.id}|${m.fact}`).join('\n') || 'none'}`,
-    `other recent chats (title, last active):\n${others.map(c => `"${c.title}" ${String(c.updated_at).slice(0, 10)}`).join('\n') || 'none'}`
-  ].join('\n');
+  const lines = [`memory (facts the user shared in earlier chats; id|fact):\n${mems.map(m => `${m.id}|${m.fact}`).join('\n') || 'none'}`];
+  if (titles) {
+    const others = await db.prepare(`SELECT id, title, updated_at FROM ai_conversations
+      WHERE user_id = ? AND id != ? ORDER BY updated_at DESC LIMIT 5`).all(userId, currentConversationId || '');
+    lines.push(`other recent chats (title, last active):\n${others.map(c => `"${c.title}" ${String(c.updated_at).slice(0, 10)}`).join('\n') || 'none'}`);
+  }
+  return lines.join('\n');
 }
 
 module.exports = {

@@ -1213,11 +1213,14 @@ function loadPsychForm() {
 // ================================================================ CHECK-IN TRẠNG THÁI MỖI NGÀY
 function maybePromptDailyCheckin(doneToday) {
   if (doneToday) return;
+  // Đang xem hướng dẫn người mới / đang tạo lịch trình: không bật thêm hộp check-in (hỏi lại lần sau)
+  const busy = () => document.querySelector('.onb-overlay') || document.body.classList.contains('studio-open');
+  if (busy()) return;
   const key = 'lifecare_checkin_prompted';
   if (localStorage.getItem(key) === todayLocal()) return; // mỗi ngày chỉ tự hỏi một lần
   localStorage.setItem(key, todayLocal());
   setTimeout(() => {
-    if (!document.querySelector('.modal-overlay.active')) openModal('rapidCheckinModal');
+    if (!document.querySelector('.modal-overlay.active') && !busy()) openModal('rapidCheckinModal');
   }, 900);
 }
 

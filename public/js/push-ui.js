@@ -1,0 +1,98 @@
+/**
+ * Cài đặt → "Nhắc cả khi đã tắt app" (Web Push).
+ * Đăng ký thiết bị này với máy chủ; máy chủ gửi thông báo khi việc đến giờ / hết giờ, kể cả khi app đã đóng.
+ * iPhone / iPad: chỉ dùng được khi đã "Thêm vào Màn hình chính" (iOS 16.4 trở lên).
+ */
+const PushUI = (() => {
+  const $ = id => document.getElementById(id);
+  const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const ios = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+
+  function b64ToUint8(b64) {
+    const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, c => c.charCodeAt(0));
+  }
+
+  async function currentSub() {
+    if (!supported()) return null;
+    const reg = await navigator.serviceWorker.ready;
+    return reg.pushManager.getSubscription();
+  }
+
+  function render(state, text) {
+    const st = $('pushStatusText'), on = $('btnPushEnable'), off = $('btnPushDisable'), test = $('btnPushTest');
+    if (!st) return;
+    st.textContent = text;
+    on.hidden = state !== 'off';
+    off.hidden = state !== 'on';
+    test.hidden = state !== 'on';
+  }
+
+  async function refresh() {
+    if (!$('pushStatusText')) return;
+    if (!supported()) {
+      return render('na', ios() && !standalone()
+        ? L('iPhone: bấm Chia sẻ → "Thêm vào Màn hình chính", mở LifeCare từ đó rồi bật lại ở đây.', 'iPhone: tap Share → “Add to Home Screen”, open LifeCare from there, then turn this on.')
+        : L('Trình duyệt này không hỗ trợ nhắc khi đã tắt app.', 'This browser does not support reminders when the app is closed.'));
+    }
+    if (AppState.user && AppState.user.is_guest) return render('na', L('Tạo tài khoản để bật nhắc việc khi đã tắt app.', 'Create an account to get reminders when the app is closed.'));
+    let status;
+    try { status = await apiRequest('/api/push/status'); } catch (e) { return render('na', L('Không kiểm tra được.', 'Could not check.')); }
+    if (!status.configured) return render('na', L('Máy chủ chưa bật tính năng này (thiếu VAPID key).', 'Not enabled on the server yet (VAPID key missing).'));
+    const sub = await currentSub();
+    if (sub && Notification.permission === 'granted') return render('on', L('Đang bật trên thiết bị này. Bạn sẽ được nhắc cả khi đã đóng app.', 'On for this device. You will be reminded even when the app is closed.'));
+    if (Notification.permission === 'denied') return render('na', L('Thông báo đang bị chặn. Mở cài đặt trang web của trình duyệt để cho phép.', 'Notifications are blocked. Allow them in your browser’s site settings.'));
+    render('off', L('Đang tắt trên thiết bị này.', 'Off on this device.'));
+  }
+
+  async function enable() {
+    try {
+      const status = await apiRequest('/api/push/status');
+      if (!status.configured || !status.publicKey) throw new Error(L('Máy chủ chưa bật tính năng này.', 'Not enabled on the server.'));
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error(L('Bạn chưa cho phép thông báo.', 'Notifications were not allowed.'));
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(status.publicKey) });
+      await apiRequest('/api/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ subscription: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, language: AppState.language })
+      });
+      showToast(L('Đã bật nhắc việc khi tắt app.', 'Reminders when closed are on.'));
+    } catch (e) {
+      showToast(e.message || String(e), 'error');
+    }
+    refresh();
+  }
+
+  async function disable() {
+    try {
+      const sub = await currentSub();
+      await apiRequest('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub ? sub.endpoint : null }) });
+      if (sub) await sub.unsubscribe();
+      showToast(L('Đã tắt nhắc việc khi tắt app trên thiết bị này.', 'Turned off for this device.'));
+    } catch (e) {
+      showToast(e.message || String(e), 'error');
+    }
+    refresh();
+  }
+
+  async function test() {
+    try {
+      const r = await apiRequest('/api/push/test', { method: 'POST', body: JSON.stringify({ language: AppState.language }) });
+      showToast(r.sent ? L('Đã gửi thử, thông báo sẽ hiện sau vài giây.', 'Test sent; it should appear in a few seconds.') : L('Chưa gửi được, thử bật lại.', 'Could not send; try turning it on again.'), r.sent ? undefined : 'error');
+    } catch (e) {
+      showToast(e.message || String(e), 'error');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    $('btnPushEnable')?.addEventListener('click', enable);
+    $('btnPushDisable')?.addEventListener('click', disable);
+    $('btnPushTest')?.addEventListener('click', test);
+  });
+
+  return { refresh };
+})();

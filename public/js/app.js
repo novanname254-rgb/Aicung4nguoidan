@@ -119,7 +119,22 @@ async function apiRequest(endpoint, options = {}) {
     if (seenVersion && (Number(seenVersion.split('-')[0]) || 0) >= (Number(String(AppState.dataVersion || '').split('-')[0]) || 0)) {
       AppState.dataVersion = seenVersion;
     }
-    const data = await res.json();
+    // options.onEvent: máy chủ có thể trả lời dạng stream (SSE): báo từng sự kiện, kết quả cuối là sự kiện "done"
+    let data;
+    const isStream = options.onEvent && (res.headers.get('Content-Type') || '').includes('text/event-stream');
+    if (isStream) {
+      data = await readEventStream(res, options.onEvent);
+      if (data.dataVersion) AppState.dataVersion = data.dataVersion;
+      data.type = data.replyType; // "type" của sự kiện là "done"; trả lại loại câu trả lời như bản JSON thường
+      if (data.status >= 400) {
+        const err = new Error(data.message || 'Request failed');
+        err.status = data.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+    data = await res.json();
     if (!res.ok) {
       // 401 có thể do instance server chưa kịp cập nhật phiên mới: thử lại một lần trước khi đăng xuất.
       if (res.status === 401 && AppState.token && !options._retried && !endpoint.startsWith('/api/auth/')) {
@@ -444,12 +459,12 @@ function updateUserUI() {
   if (menuName) menuName.innerText = AppState.user.full_name;
   const menuEmail = document.getElementById('menuUserEmail');
   if (menuEmail) menuEmail.innerText = document.getElementById('sidebarUserEmail').innerText;
-  if (AppState.user.avatar) {
-    document.getElementById('sidebarAvatar').src = AppState.user.avatar;
-    const head = document.getElementById('headerAvatar');
-    if (head) head.src = AppState.user.avatar;
-  }
+  // Chưa có ảnh đại diện: dùng ảnh mặc định như trước
+  const src = AppState.user.avatar || DEFAULT_AVATAR;
+  ['sidebarAvatar', 'headerAvatar'].forEach(id => { const img = document.getElementById(id); if (img) img.src = src; });
 }
+
+const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80';
 
 // ==========================================
 // 1. AUTHENTICATION CONTROLLER
@@ -615,6 +630,8 @@ function onSignedIn(user, token) {
   showAuthModal(false);
   loadDashboard();
   afterLoginInit(); // planning-ui.js: nhắc việc, danh sách mục tiêu
+  // Người mới (chưa có giờ giấc): hướng dẫn 3 bước
+  setTimeout(() => { if (typeof Onboarding !== 'undefined') Onboarding.maybeStart(); }, 600);
 }
 
 /** Kết thúc phiên khách hiện tại (xoá dữ liệu khách trên server) trước khi đổi tài khoản. */
@@ -1613,16 +1630,38 @@ async function sendAiMessage(userMsg, { intent = null, offerGoalForm = null } = 
   }
   aiBusy = true;
   appendChatBubble('user', userMsg);
-  const loadingBubble = appendChatBubble('assistant', L('LifeCare AI đang suy nghĩ...', 'LifeCare AI is reflecting...'));
+  const thinking = L('LifeCare AI đang suy nghĩ', 'LifeCare AI is thinking');
+  const loadingBubble = appendChatBubble('assistant', thinking);
+  loadingBubble.classList.add('thinking');
+
+  // Câu trả lời hiện dần: base = chữ của các lượt trước (AI có thể gọi công cụ giữa chừng), cur = lượt đang viết
+  let base = '', cur = '', frame = 0;
+  const paint = () => {
+    frame = 0;
+    const text = [base, cur.trim()].filter(Boolean).join('\n\n');
+    if (!text) return;
+    loadingBubble.classList.remove('thinking');
+    loadingBubble.classList.add('streaming');
+    setChatBubbleText(loadingBubble, text);
+    msgArea.scrollTop = msgArea.scrollHeight;
+  };
+  const onEvent = e => {
+    if (e.type === 'turn') cur = '';
+    else if (e.type === 'delta') { cur += e.text || ''; if (!frame) frame = requestAnimationFrame(paint); }
+    else if (e.type === 'turn_end') { if (cur.trim()) base = [base, cur.trim()].filter(Boolean).join('\n\n'); cur = ''; }
+    else if (e.type === 'reset') { base = ''; cur = ''; loadingBubble.classList.add('thinking'); loadingBubble.classList.remove('streaming'); setChatBubbleText(loadingBubble, thinking); }
+  };
 
   try {
     const res = await apiRequest('/api/ai/chat', {
       method: 'POST',
       body: JSON.stringify({
-        message: userMsg, mode: AppState.aiMode, language: AppState.language, intent,
+        message: userMsg, mode: AppState.aiMode, language: AppState.language, intent, stream: true,
         conversation_id: typeof AiSessions !== 'undefined' ? AiSessions.currentId() : null
-      })
+      }),
+      onEvent
     });
+    if (frame) cancelAnimationFrame(frame);
 
     loadingBubble.remove();
     const replyBubble = appendChatBubble('assistant', res.reply);
@@ -1705,6 +1744,7 @@ async function sendAiMessage(userMsg, { intent = null, offerGoalForm = null } = 
       msgArea.scrollTop = msgArea.scrollHeight;
     }
   } catch (err) {
+    loadingBubble.classList.remove('thinking', 'streaming');
     loadingBubble.innerText = L('Lỗi kết nối: ', 'Connection error: ') + err.message;
   } finally {
     aiBusy = false;
@@ -1720,13 +1760,43 @@ function refreshActiveView() {
   else if (v === 'goals') loadGoals();
 }
 
+/** Đọc stream SSE ("data: {...}"); gọi onEvent cho từng sự kiện, trả về sự kiện "done". */
+async function readEventStream(res, onEvent) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let done = null;
+  const handle = block => {
+    const line = block.split('\n').find(l => l.startsWith('data:'));
+    if (!line) return;
+    let ev;
+    try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { return; }
+    if (ev.type === 'done') done = ev;
+    else { try { onEvent(ev); } catch (e) { /* lỗi hiển thị không làm hỏng việc đọc */ } }
+  };
+  for (;;) {
+    const { value, done: end } = await reader.read();
+    if (end) break;
+    buf += decoder.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 2); }
+  }
+  if (buf.trim()) handle(buf);
+  if (!done) throw Object.assign(new Error(L('Mất kết nối khi đang nhận câu trả lời.', 'Connection lost while receiving the reply.')), { status: 0 });
+  return done;
+}
+
+/** Chữ thuần: chặn mọi HTML, chỉ đổi **đậm** và xuống dòng. */
+function setChatBubbleText(bubble, text) {
+  const safe = String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  bubble.innerHTML = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>');
+}
+
 function appendChatBubble(role, text) {
   const msgArea = document.getElementById('aiChatMessages');
   const bubble = document.createElement('div');
   bubble.className = `chat-msg ${role}`;
-  // Chữ thuần: chặn mọi HTML, chỉ đổi **đậm** và xuống dòng.
-  const safe = String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  bubble.innerHTML = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>');
+  setChatBubbleText(bubble, text);
   msgArea.appendChild(bubble);
   msgArea.scrollTop = msgArea.scrollHeight;
   return bubble;
@@ -1878,6 +1948,7 @@ function bindSettings() {
 }
 
 async function loadSettings() {
+  if (typeof PushUI !== 'undefined') PushUI.refresh();
   if (AppState.user) {
     document.getElementById('profFullName').value = AppState.user.full_name || '';
     document.getElementById('profEmail').value = AppState.user.email || '';
