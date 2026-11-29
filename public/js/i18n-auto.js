@@ -451,15 +451,24 @@
   const norm = s => s.replace(/\s+/g, ' ').trim();
   const VI2EN = new Map();
   const EN2VI = new Map();
+  // Bản không phân biệt hoa thường: giao diện đã đổi sang viết hoa đầu câu ("Hoàn thành trong 30 giây")
+  // nhưng từ điển còn nhiều cụm Viết Hoa Mọi Chữ; tra bản chữ thường khi không khớp chính xác.
+  const VI2EN_CI = new Map();
+  const EN2VI_CI = new Map();
+  const lower = s => s.toLocaleLowerCase('vi');
   for (const [vi, en] of PHRASES) {
     const v = norm(vi), e = norm(en);
     // Lưu cả chuỗi đầy đủ lẫn phần lõi, chuỗi đầy đủ được ưu tiên khi tra.
     if (!VI2EN.has(v)) VI2EN.set(v, e);
     if (!EN2VI.has(e)) EN2VI.set(e, v);
+    if (!VI2EN_CI.has(lower(v))) VI2EN_CI.set(lower(v), e);
+    if (!EN2VI_CI.has(lower(e))) EN2VI_CI.set(lower(e), v);
     const vc = splitCore(v)[1], ec = splitCore(e)[1];
     if (vc && ec) {
       if (!VI2EN.has(vc)) VI2EN.set(vc, ec);
       if (!EN2VI.has(ec)) EN2VI.set(ec, vc);
+      if (!VI2EN_CI.has(lower(vc))) VI2EN_CI.set(lower(vc), ec);
+      if (!EN2VI_CI.has(lower(ec))) EN2VI_CI.set(lower(ec), vc);
     }
   }
 
@@ -470,7 +479,9 @@
     if (text == null) return text;
     const s = String(text);
     if (!/\p{L}/u.test(s)) return s;
-    const map = lang === 'en' ? VI2EN : EN2VI;
+    const exact = lang === 'en' ? VI2EN : EN2VI;
+    const ci = lang === 'en' ? VI2EN_CI : EN2VI_CI;
+    const map = { has: k => exact.has(k) || ci.has(lower(k)), get: k => (exact.has(k) ? exact.get(k) : ci.get(lower(k))) };
     const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0];
     const body = norm(s);
     if (map.has(body)) return lead + map.get(body) + trail;
