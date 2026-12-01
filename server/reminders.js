@@ -212,11 +212,11 @@ function cheerMessage({ userId, date, slot, gentle }) {
 
 // ---------------------------------------------------------------- nghỉ mắt, điểm danh, cảm xúc, hạn chót, mục tiêu
 const STUDENT_ROLES = ['student', 'university'];
-const BREAK_OFF_BLOCKS = ['sleep', 'meal', 'exercise', 'leisure'];
+const BREAK_OFF_BLOCKS = ['sleep', 'meal', 'exercise', 'leisure', 'rest', 'hobby', 'commute'];
 const RISK_ORDER = ['overdue', 'infeasible', 'impossible', 'behind', 'needs_scheduling'];
 const pickLine = (list, userId, date) => list[(dayNumber(date) + seed(userId)) % list.length];
 
-/** Không nhắc nghỉ khi đang ngủ, ăn, tập, giải trí (vốn đã là nghỉ), hoặc khi học sinh / sinh viên đang trong giờ học. */
+/** Không nhắc nghỉ khi đang ngủ, ăn, tập, giải trí, nghỉ (vốn đã là nghỉ) hay đang di chuyển, hoặc khi học sinh / sinh viên đang trong giờ học. */
 async function busyForBreak(db, user, date, nowMin, tz) {
   const role = (P.readIntake(user) || {}).role;
   const off = STUDENT_ROLES.includes(role) ? [...BREAK_OFF_BLOCKS, 'school', 'extra_class'] : BREAK_OFF_BLOCKS;

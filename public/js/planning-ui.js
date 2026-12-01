@@ -24,8 +24,39 @@ const BLOCK_META = {
   extra_class: metaEntry('📘', 'Học thêm', 'Extra class'),
   leisure: metaEntry('🎮', 'Giải trí', 'Leisure'),
   exercise: metaEntry('🏃', 'Tập luyện', 'Exercise'),
-  study: metaEntry('📚', 'Tự học', 'Self-study')
+  study: metaEntry('📚', 'Tự học', 'Self-study'),
+  work: metaEntry('💼', 'Làm việc', 'Work'),
+  commute: metaEntry('🚌', 'Di chuyển', 'Commute'),
+  housework: metaEntry('🧹', 'Việc nhà', 'Housework'),
+  family: metaEntry('👨‍👩‍👧', 'Chăm sóc gia đình', 'Family care'),
+  rest: metaEntry('☕', 'Nghỉ ngơi', 'Rest'),
+  hobby: metaEntry('🎨', 'Sở thích', 'Hobbies')
 };
+
+// Nhãn khung giờ hiện theo nghề đang chọn ở "Thiết lập nhanh". "Khác" giữ bộ nhãn gốc.
+const BASE_TYPES = ['sleep', 'meal', 'school', 'extra_class', 'leisure', 'exercise', 'study'];
+const JOB_TYPES = {
+  student: BASE_TYPES,
+  university: [...BASE_TYPES, 'work'],
+  worker: ['sleep', 'meal', 'work', 'commute', 'housework', 'family', 'study', 'exercise', 'leisure'],
+  freelancer: ['sleep', 'meal', 'work', 'rest', 'study', 'exercise', 'hobby', 'leisure'],
+  shift: ['sleep', 'meal', 'work', 'commute', 'rest', 'housework', 'family', 'exercise', 'leisure'],
+  homemaker: ['sleep', 'meal', 'housework', 'family', 'rest', 'exercise', 'hobby', 'leisure'],
+  retired: ['sleep', 'meal', 'rest', 'hobby', 'housework', 'family', 'exercise', 'leisure'],
+  other: BASE_TYPES
+};
+const JOB_NEW_BLOCK = { worker: 'work', freelancer: 'work', shift: 'work', homemaker: 'housework', retired: 'hobby' };
+const jobKey = () => `lifecare_job.${AppState.user ? AppState.user.id : ''}`;
+
+/** Nghề đang chọn: lần chọn trước trên máy này, không có thì theo "Bạn là" trong phiếu giờ giấc. */
+function currentJob() {
+  let job = null;
+  try { job = localStorage.getItem(jobKey()); } catch (e) { /* bỏ qua */ }
+  if (!Object.hasOwn(JOB_TYPES, job || '')) {
+    try { job = JSON.parse((AppState.user && AppState.user.psych_profile) || '{}').intake?.role; } catch (e) { job = null; }
+  }
+  return Object.hasOwn(JOB_TYPES, job || '') ? job : 'student';
+}
 const DISRUPTION_META = {
   incident: metaEntry('🚑', 'Sự cố', 'Incident'),
   class_off: metaEntry('🏖️', 'Nghỉ học', 'Class cancelled'),
@@ -458,6 +489,7 @@ async function loadRoutine({ silent = false } = {}) {
     document.getElementById('routineNextWeek').disabled = !!routineHorizon && addDaysStr(start, 7) > routineHorizon;
     renderRoutineScope(start);
     syncQuickSetup();
+    syncTemplates();
     renderBlockLegend();
     renderBalance(sch.days);
     renderRoutineGrid(grid, sch.days);
@@ -487,7 +519,11 @@ function saveQuickSetup(open) {
 }
 
 // ---------------------------------------------------------------- cân bằng trong tuần
-const BALANCE_OF_BLOCK = { sleep: 'sleep', school: 'work', extra_class: 'work', study: 'work', leisure: 'rest', exercise: 'move' };
+// Việc nhà và chăm sóc gia đình cũng là công việc, nên tính vào thời gian làm
+const BALANCE_OF_BLOCK = {
+  sleep: 'sleep', school: 'work', extra_class: 'work', study: 'work', work: 'work', housework: 'work', family: 'work',
+  leisure: 'rest', rest: 'rest', hobby: 'rest', exercise: 'move'
+};
 const BALANCE_OF_TASK = { Study: 'work', Work: 'work', Exercise: 'move', Rest: 'rest' };
 const shortDuration = min => {
   const m = Math.round(min / 5) * 5;
@@ -536,13 +572,78 @@ function renderBalance(days) {
     <div class="bal-status">${notes.length ? '⚠️' : '✅'} ${escapeHTML(status)}</div>`;
 }
 
+let showAllTypes = false; // người dùng bấm "Loại khác" để xem mọi nhãn
 function renderBlockLegend() {
+  const used = new Set(routineBlocks.map(b => b.block_type));
+  const jobTypes = JOB_TYPES[currentJob()];
+  const shown = [...jobTypes, ...Object.keys(BLOCK_META).filter(k => !jobTypes.includes(k) && (showAllTypes || used.has(k)))];
+  const hasMore = shown.length < Object.keys(BLOCK_META).length;
   const tip = L('Kéo xuống lưới để thêm', 'Drag onto the grid to add');
   const box = document.getElementById('blockLegend');
-  box.innerHTML = Object.entries(BLOCK_META)
+  box.innerHTML = shown.map(k => [k, BLOCK_META[k]])
     .map(([k, v]) => `<span class="legend-chip blk-${k} chip-drag" data-new-type="${k}" title="${tip}">${v.icon} ${v.label}</span>`).join('') +
+    (hasMore || showAllTypes ? `<button type="button" class="legend-more" aria-expanded="${showAllTypes}">${showAllTypes ? L('Thu gọn', 'Show fewer') : L('+ Loại khác', '+ More types')}</button>` : '') +
     `<span class="legend-chip free-chip">🟢 ${L('Trống (AI phân bổ)', 'Free (AI fills)')}</span><span class="legend-chip task-chip chip-drag" data-new-type="task" title="${tip}">✓ ${L('Công việc', 'Task')}</span>`;
   box.querySelectorAll('[data-new-type]').forEach(c => c.addEventListener('pointerdown', e => startChipDrag(e, c)));
+  box.querySelector('.legend-more')?.addEventListener('click', () => {
+    showAllTypes = !showAllTypes;
+    renderBlockLegend();
+    document.querySelector('#blockLegend .legend-more')?.focus();
+  });
+}
+
+// ---------------------------------------------------------------- chọn mẫu theo nghề + xem trước
+let jobTemplates = null; // { nghề: [{ key, name, blocks }] } từ server/templates.js
+let templateUser = null;
+
+/** Các ngày của một khung giờ: "Cả tuần", "T2–T6" hoặc liệt kê. */
+function daysLabel(days) {
+  const key = DAY_KEYS_UI.filter(d => days.includes(d)).join(',');
+  if (key === DAY_KEYS_UI.join(',')) return L('Cả tuần', 'All week');
+  if (key === DAY_KEYS_UI.slice(0, 5).join(',')) return L('T2–T6', 'Mon–Fri');
+  if (key === DAY_KEYS_UI.slice(0, 6).join(',')) return L('T2–T7', 'Mon–Sat');
+  return key.split(',').map(d => DAY_SHORT[d]).join(', ');
+}
+
+/** Nạp danh sách mẫu (một lần) và chọn sẵn nghề của người dùng. */
+async function syncTemplates() {
+  const userId = AppState.user ? AppState.user.id : null;
+  const select = document.getElementById('routineTemplateSelect');
+  if (templateUser !== userId) {
+    templateUser = userId;
+    select.value = currentJob();
+  }
+  if (!jobTemplates) {
+    try { jobTemplates = (await apiRequest('/api/routine/templates')).jobs; } catch (e) { /* vẫn dùng được mẫu mặc định của nghề */ }
+  }
+  renderVariants();
+}
+
+/** Danh sách mẫu của nghề đang chọn. "Khác" không có mẫu, chỉ có các ô tự điền. */
+function renderVariants() {
+  const job = document.getElementById('routineTemplateSelect').value;
+  const select = document.getElementById('routineVariantSelect');
+  const list = (job !== 'other' && jobTemplates && jobTemplates[job]) || [];
+  const keep = select.value;
+  select.hidden = !list.length;
+  select.innerHTML = list.map(x => `<option value="${escapeHTML(x.key)}">${escapeHTML(L(x.name[0], x.name[1]))}</option>`).join('');
+  if (list.some(x => x.key === keep)) select.value = keep;
+  document.getElementById('customSetup').hidden = job !== 'other';
+  renderTemplatePreview();
+}
+
+function renderTemplatePreview() {
+  const box = document.getElementById('templatePreview');
+  const job = document.getElementById('routineTemplateSelect').value;
+  const variant = ((job !== 'other' && jobTemplates && jobTemplates[job]) || []).find(x => x.key === document.getElementById('routineVariantSelect').value);
+  box.hidden = !variant;
+  if (!variant) { box.innerHTML = ''; return; }
+  const picked = pickedDays(document.getElementById('templateDayPicker'));
+  const rows = variant.blocks.map(b => ({ ...b, days: b.days.filter(d => picked.includes(d)) })).filter(b => b.days.length)
+    .sort((a, b) => a.start_time.localeCompare(b.start_time));
+  box.innerHTML = rows.length
+    ? `<strong>${L('Xem trước mẫu', 'Preview')}</strong><ul>${rows.map(b => `<li class="blk-${b.block_type}"><time>${b.start_time}–${b.end_time}</time><span class="tp-icon" aria-hidden="true">${BLOCK_META[b.block_type].icon}</span><span class="tp-label">${escapeHTML(tr(b.label))}</span><small>${daysLabel(b.days)}</small></li>`).join('')}</ul>`
+    : `<p class="muted-text">${L('Mẫu này không có khung giờ nào trong các ngày đã chọn.', 'This template has no blocks on the selected days.')}</p>`;
 }
 
 function renderRoutineGrid(grid, days) {
@@ -1070,7 +1171,11 @@ function bindDeletePlansUI() {
 function openBlockModal(block = null) {
   document.getElementById('blockModalTitle').textContent = block ? L('Sửa khung giờ', 'Edit block') : L('Thêm khung giờ', 'Add block');
   document.getElementById('blockIdInput').value = block ? block.id : '';
-  document.getElementById('blockType').value = block ? block.block_type : 'study';
+  // Loại hợp với nghề đang chọn đứng trước, các loại còn lại vẫn chọn được
+  const jobTypes = JOB_TYPES[currentJob()];
+  document.getElementById('blockType').innerHTML = [...jobTypes, ...Object.keys(BLOCK_META).filter(k => !jobTypes.includes(k))]
+    .map(k => `<option value="${k}">${BLOCK_META[k].icon} ${BLOCK_META[k].label}</option>`).join('');
+  document.getElementById('blockType').value = block ? block.block_type : JOB_NEW_BLOCK[currentJob()] || 'study';
   document.getElementById('blockLabel').value = block ? (block.label || '') : '';
   document.getElementById('blockStart').value = block ? block.start_time : '19:30';
   document.getElementById('blockEnd').value = block ? block.end_time : '21:00';
@@ -1911,7 +2016,14 @@ function bindPlanningUI() {
   renderDayPicker(document.getElementById('templateDayPicker'));
   renderDayPicker(document.getElementById('customBusyDays'), DAY_KEYS_UI.slice(0, 5));
   const templateSelect = document.getElementById('routineTemplateSelect');
-  templateSelect.addEventListener('change', () => { document.getElementById('customSetup').hidden = templateSelect.value !== 'other'; });
+  templateSelect.addEventListener('change', () => {
+    try { localStorage.setItem(jobKey(), templateSelect.value); } catch (e) { /* bỏ qua */ }
+    renderVariants();
+    renderBlockLegend();
+  });
+  const variantSelect = document.getElementById('routineVariantSelect');
+  variantSelect.addEventListener('change', renderTemplatePreview);
+  document.getElementById('templateDayPicker').addEventListener('click', () => setTimeout(renderTemplatePreview)); // sau khi nút ngày đổi trạng thái
   const quickSetup = document.getElementById('quickSetup');
   quickSetup.querySelector('summary').addEventListener('click', () => saveQuickSetup(!quickSetup.open)); // click chạy trước khi đổi trạng thái
   document.querySelectorAll('input[name="blockScope"]').forEach(r => r.addEventListener('change', () => {
@@ -1941,7 +2053,7 @@ function bindPlanningUI() {
     try {
       const res = await apiRequest('/api/routine/template', {
         method: 'POST',
-        body: JSON.stringify({ template: templateSelect.value, days, replace, custom })
+        body: JSON.stringify({ template: (!variantSelect.hidden && variantSelect.value) || templateSelect.value, days, replace, custom })
       });
       saveQuickSetup(false); // thiết lập xong thì thu gọn để lưới tuần lên cao
       showUndo(L(`Đã thêm ${res.created} khung giờ, lặp lại mỗi tuần.`, `${res.created} blocks added, repeating every week.`) +

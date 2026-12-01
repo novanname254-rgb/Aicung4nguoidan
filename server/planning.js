@@ -8,13 +8,16 @@
  */
 
 const crypto = require('node:crypto');
+const { ROUTINE_TEMPLATES } = require('./templates');
 
 const DEFAULT_TZ = process.env.APP_TIMEZONE || 'Asia/Ho_Chi_Minh';
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const BLOCK_TYPES = ['sleep', 'meal', 'school', 'extra_class', 'leisure', 'exercise', 'study'];
+const BLOCK_TYPES = ['sleep', 'meal', 'school', 'extra_class', 'leisure', 'exercise', 'study',
+  'work', 'commute', 'housework', 'family', 'rest', 'hobby'];
 const BLOCK_LABELS = {
   sleep: 'Ngủ nghỉ', meal: 'Ăn uống', school: 'Đi học', extra_class: 'Học thêm',
-  leisure: 'Giải trí', exercise: 'Tập luyện', study: 'Tự học'
+  leisure: 'Giải trí', exercise: 'Tập luyện', study: 'Tự học',
+  work: 'Làm việc', commute: 'Di chuyển', housework: 'Việc nhà', family: 'Chăm sóc gia đình', rest: 'Nghỉ ngơi', hobby: 'Sở thích'
 };
 const DISRUPTION_KINDS = ['incident', 'class_off', 'new_work', 'unavailable'];
 const DISRUPTION_LABELS = {
@@ -288,78 +291,7 @@ async function goalsWithProgress(db, userId, tz, { includeDone = true, lang = 'v
 // ---------------------------------------------------------------- mẫu thời gian biểu
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 const ALL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-const ROUTINE_TEMPLATES = {
-  student: [
-    { block_type: 'sleep', label: 'Ngủ', start_time: '22:30', end_time: '06:00', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:15', end_time: '06:45', days: ALL_DAYS },
-    { block_type: 'school', label: 'Học trên lớp', start_time: '07:00', end_time: '11:30', days: WEEKDAYS },
-    { block_type: 'meal', label: 'Ăn trưa & nghỉ', start_time: '11:30', end_time: '13:00', days: ALL_DAYS },
-    { block_type: 'extra_class', label: 'Học thêm', start_time: '17:30', end_time: '19:00', days: ['tue', 'thu'] },
-    { block_type: 'exercise', label: 'Vận động', start_time: '16:30', end_time: '17:15', days: ['mon', 'wed', 'fri', 'sat'] },
-    { block_type: 'meal', label: 'Ăn tối', start_time: '19:00', end_time: '19:45', days: ALL_DAYS },
-    { block_type: 'study', label: 'Tự học', start_time: '20:00', end_time: '21:30', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sun'] },
-    { block_type: 'leisure', label: 'Giải trí', start_time: '21:30', end_time: '22:15', days: ALL_DAYS }
-  ],
-  university: [
-    { block_type: 'sleep', label: 'Ngủ', start_time: '23:30', end_time: '07:00', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn sáng', start_time: '07:15', end_time: '07:45', days: ALL_DAYS },
-    { block_type: 'school', label: 'Lên lớp', start_time: '08:00', end_time: '11:30', days: WEEKDAYS },
-    { block_type: 'meal', label: 'Ăn trưa', start_time: '11:45', end_time: '12:45', days: ALL_DAYS },
-    { block_type: 'exercise', label: 'Tập luyện', start_time: '17:30', end_time: '18:30', days: ['mon', 'wed', 'fri'] },
-    { block_type: 'meal', label: 'Ăn tối', start_time: '18:45', end_time: '19:30', days: ALL_DAYS },
-    { block_type: 'study', label: 'Tự học', start_time: '19:45', end_time: '22:00', days: ALL_DAYS },
-    { block_type: 'leisure', label: 'Giải trí', start_time: '22:00', end_time: '23:00', days: ALL_DAYS }
-  ],
-  worker: [
-    { block_type: 'sleep', label: 'Ngủ', start_time: '23:00', end_time: '06:30', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:45', end_time: '07:15', days: ALL_DAYS },
-    { block_type: 'school', label: 'Giờ làm việc', start_time: '08:00', end_time: '17:00', days: WEEKDAYS },
-    { block_type: 'meal', label: 'Ăn tối', start_time: '18:30', end_time: '19:15', days: ALL_DAYS },
-    { block_type: 'exercise', label: 'Tập luyện', start_time: '17:45', end_time: '18:30', days: ['tue', 'thu', 'sat'] },
-    { block_type: 'study', label: 'Học / phát triển bản thân', start_time: '20:00', end_time: '21:30', days: ['mon', 'tue', 'wed', 'thu', 'sun'] },
-    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '21:30', end_time: '22:45', days: ALL_DAYS }
-  ],
-  shift: [
-    { block_type: 'school', label: 'Ca đêm', start_time: '22:00', end_time: '06:00', days: WEEKDAYS },
-    { block_type: 'sleep', label: 'Ngủ', start_time: '07:30', end_time: '15:00', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:30', end_time: '07:00', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn trưa', start_time: '15:15', end_time: '15:45', days: ALL_DAYS },
-    { block_type: 'exercise', label: 'Vận động', start_time: '16:30', end_time: '17:15', days: ['mon', 'wed', 'fri', 'sat'] },
-    { block_type: 'meal', label: 'Ăn tối', start_time: '18:30', end_time: '19:15', days: ALL_DAYS },
-    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '19:30', end_time: '20:45', days: ALL_DAYS }
-  ],
-  freelancer: [
-    { block_type: 'sleep', label: 'Ngủ', start_time: '23:30', end_time: '07:00', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn sáng', start_time: '07:30', end_time: '08:00', days: ALL_DAYS },
-    { block_type: 'school', label: 'Làm việc buổi sáng', start_time: '09:00', end_time: '12:00', days: WEEKDAYS },
-    { block_type: 'meal', label: 'Ăn trưa & nghỉ', start_time: '12:00', end_time: '13:30', days: ALL_DAYS },
-    { block_type: 'school', label: 'Làm việc buổi chiều', start_time: '14:00', end_time: '17:00', days: WEEKDAYS },
-    { block_type: 'exercise', label: 'Tập luyện', start_time: '17:30', end_time: '18:15', days: ['mon', 'wed', 'fri'] },
-    { block_type: 'meal', label: 'Ăn tối', start_time: '18:45', end_time: '19:30', days: ALL_DAYS },
-    { block_type: 'study', label: 'Học / phát triển bản thân', start_time: '20:00', end_time: '21:15', days: ['tue', 'thu', 'sun'] },
-    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '21:30', end_time: '22:45', days: ALL_DAYS }
-  ],
-  homemaker: [
-    { block_type: 'sleep', label: 'Ngủ', start_time: '22:30', end_time: '05:45', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:30', end_time: '07:00', days: ALL_DAYS },
-    { block_type: 'school', label: 'Việc nhà buổi sáng', start_time: '08:00', end_time: '10:30', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn trưa & nghỉ', start_time: '11:30', end_time: '13:30', days: ALL_DAYS },
-    { block_type: 'school', label: 'Việc nhà & đón con', start_time: '15:30', end_time: '17:30', days: WEEKDAYS },
-    { block_type: 'exercise', label: 'Vận động', start_time: '17:30', end_time: '18:15', days: ['mon', 'wed', 'fri', 'sun'] },
-    { block_type: 'meal', label: 'Ăn tối', start_time: '18:45', end_time: '19:30', days: ALL_DAYS },
-    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '20:30', end_time: '22:00', days: ALL_DAYS }
-  ],
-  retired: [
-    { block_type: 'sleep', label: 'Ngủ', start_time: '21:30', end_time: '05:00', days: ALL_DAYS },
-    { block_type: 'exercise', label: 'Vận động', start_time: '05:30', end_time: '06:15', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:45', end_time: '07:15', days: ALL_DAYS },
-    { block_type: 'leisure', label: 'Giải trí', start_time: '08:30', end_time: '10:00', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn trưa', start_time: '11:15', end_time: '12:00', days: ALL_DAYS },
-    { block_type: 'sleep', label: 'Nghỉ trưa', start_time: '12:30', end_time: '13:30', days: ALL_DAYS },
-    { block_type: 'meal', label: 'Ăn tối', start_time: '18:00', end_time: '18:45', days: ALL_DAYS },
-    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '19:00', end_time: '20:45', days: ALL_DAYS }
-  ]
-};
+// Các mẫu theo nghề nằm ở server/templates.js
 
 /**
  * Mẫu "Khác": dựng từ giờ người dùng tự điền { wake, sleep, busy_label, busy_start, busy_end, busy_days }.
@@ -449,7 +381,7 @@ function intakeBlocks(intake) {
   if (intake.sleep && intake.wake) out.push({ id: 'intake_sleep', block_type: 'sleep', label: 'Ngủ', start_time: intake.sleep, end_time: intake.wake, days: ALL_DAYS.join(',') });
   if (intake.busy_start && intake.busy_end && intake.busy_days && intake.busy_days.length) {
     const label = intake.role === 'worker' ? 'Giờ làm việc' : 'Học trên lớp';
-    out.push({ id: 'intake_busy', block_type: 'school', label, start_time: intake.busy_start, end_time: intake.busy_end, days: intake.busy_days.join(',') });
+    out.push({ id: 'intake_busy', block_type: intake.role === 'worker' ? 'work' : 'school', label, start_time: intake.busy_start, end_time: intake.busy_end, days: intake.busy_days.join(',') });
   }
   if (intake.wake) out.push({ id: 'intake_breakfast', block_type: 'meal', label: 'Ăn sáng', start_time: shift(intake.wake, 15), end_time: shift(intake.wake, 45), days: ALL_DAYS.join(',') });
   out.push({ id: 'intake_lunch', block_type: 'meal', label: 'Ăn trưa', start_time: '11:45', end_time: '12:30', days: ALL_DAYS.join(',') });

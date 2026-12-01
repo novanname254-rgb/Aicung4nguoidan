@@ -9,6 +9,7 @@ const P = require('./server/planning');
 const Series = require('./server/series');
 const Routine = require('./server/routine');
 const Remind = require('./server/reminders');
+const { JOB_TEMPLATES } = require('./server/templates');
 const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSession, deleteSession } = require('./server/auth');
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
 const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require('./server/llm-assistant');
@@ -1841,6 +1842,10 @@ async function routeRequest(req, res) {
         if (pathname === '/api/routine' && method === 'GET') {
           const blocks = await Routine.rowsOf(db, user.id);
           return sendJSON(res, 200, { success: true, blocks, horizon, blockTypes: P.BLOCK_TYPES, blockLabels: P.BLOCK_LABELS, templates: [...Object.keys(P.ROUTINE_TEMPLATES), 'other'] });
+        }
+        // GET /api/routine/templates – các mẫu theo nghề, để chọn và xem trước
+        if (pathname === '/api/routine/templates' && method === 'GET') {
+          return sendJSON(res, 200, { success: true, jobs: JOB_TEMPLATES });
         }
         // scope: 'week' (kèm week_start) = chỉ tuần đó; mặc định = mọi tuần. Kết quả có "undo" để hoàn tác.
         if (pathname === '/api/routine' && method === 'POST') {

@@ -891,16 +891,33 @@ const TASK_TIPS = [
     'Chia phiên theo sức tập trung của bạn, nghỉ 5 phút giữa các phiên.',
     'Làm phần khó nhất trước khi còn tỉnh táo.',
     'Cuối buổi, tự tóm tắt 3 ý chính hoặc làm vài câu kiểm tra nhanh.'
-  ], en: ['Clear the desk, phone away or on Do Not Disturb.', 'Work in focus-sized sessions with 5-minute breaks.', 'Do the hardest part first.', 'End by summarising 3 key points or a quick self-test.'] }
+  ], en: ['Clear the desk, phone away or on Do Not Disturb.', 'Work in focus-sized sessions with 5-minute breaks.', 'Do the hardest part first.', 'End by summarising 3 key points or a quick self-test.'] },
+  // Gợi ý theo loại khung giờ (không dò theo tên, xem TIP_BY_TYPE)
+  { test: /(?!)/, type: 'work', title: ['Làm việc khoẻ và hiệu quả', 'Work well and stay healthy'], vi: [
+    'Chọn 1–3 việc quan trọng nhất và làm việc khó trước khi còn tỉnh táo.',
+    'Khi có thể, đổi tư thế hoặc đứng dậy vươn vai sau mỗi giờ.',
+    'Uống nước đều và không bỏ bữa giữa ca.',
+    'Cuối giờ, ghi lại việc còn dang dở để đầu óc được nghỉ.'
+  ], en: ['Pick your 1–3 most important tasks and start with the hardest.', 'When you can, change position or stretch every hour.', 'Drink water regularly and don’t skip your meal.', 'At the end, note unfinished work so your mind can rest.'] },
+  { test: /(?!)/, type: 'care', title: ['Lo việc nhà mà vẫn giữ sức', 'Care for your home and yourself'], vi: [
+    'Chia việc thành từng phần nhỏ, không cần làm hết trong một lần.',
+    'Nhờ người thân cùng chia sẻ việc nhà và việc chăm sóc.',
+    'Để dành một khoảng nghỉ ngắn cho riêng mình.'
+  ], en: ['Split chores into small parts; you don’t have to finish in one go.', 'Ask family members to share the work.', 'Keep a short break just for yourself.'] }
 ];
+// Các loại này luôn dùng gợi ý theo loại, vì tên khung giờ dễ trùng từ (VD "Học cùng con" không phải buổi tự học)
+const TIP_BY_TYPE = { work: 'work', housework: 'care', family: 'care', rest: 'rest', hobby: 'leisure', commute: null };
 const TIP_BY_BLOCK = { sleep: 'sleep', leisure: 'leisure', exercise: 'exercise', study: 'study', extra_class: 'study', school: 'study' };
 const TIP_BY_CATEGORY = { Study: 'study', Exercise: 'exercise', Rest: 'rest' };
 
 function findTip({ title = '', block_type = null, category = null }) {
+  if (Object.hasOwn(TIP_BY_TYPE, block_type || '')) return TASK_TIPS.find(t => t.type === TIP_BY_TYPE[block_type]) || null;
   const byText = TASK_TIPS.find(t => t.test.test(title));
   if (byText) return byText;
   if (block_type === 'meal') return TASK_TIPS.find(t => t.type === 'lunch');
-  const type = TIP_BY_BLOCK[block_type] || TIP_BY_CATEGORY[category];
+  // "Đi học / đi làm" của người không đi học (VD mẫu "Khác"): gợi ý cho việc làm, không phải cách học bài
+  const working = block_type === 'school' && !['student', 'university'].includes(currentJob());
+  const type = working ? 'work' : TIP_BY_BLOCK[block_type] || TIP_BY_CATEGORY[category];
   return type ? TASK_TIPS.find(t => t.type === type) : null;
 }
 
