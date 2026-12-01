@@ -23,7 +23,7 @@ const ENCRYPTED_COLUMNS = {
   tasks: ['date', 'start_time', 'end_time', 'deadline', 'reminder_time', 'repeat_until'],
   goals: ['deadline'],
   routine_blocks: ['start_time', 'end_time', 'start_date', 'end_date', 'skip_dates'],
-  disruptions: ['date', 'start_time', 'end_time'],
+  disruptions: ['date', 'start_time', 'end_time', 'note'], // note: có thể ghi lý do sức khoẻ
   progress_logs: ['log_date'],
   health_checkins: ['checkin_date', 'sleep_duration', 'sleep_quality', 'physical_condition', 'energy_level',
     'exercise_status', 'exercise_type', 'exercise_duration', 'meals_summary', 'water_ml', 'discomfort', 'notes'],
@@ -94,4 +94,4 @@ function transformRows(table, rows, fn) {
 const encryptRows = (table, rows) => transformRows(table, rows, encryptValue);
 const decryptRows = (table, rows) => transformRows(table, rows, decryptValue);
 
-module.exports = { ENCRYPTED_COLUMNS, encryptValue, decryptValue, encryptRows, decryptRows, getKey };
+module.exports = { ENCRYPTED_PREFIX: PREFIX, ENCRYPTED_COLUMNS, encryptValue, decryptValue, encryptRows, decryptRows, getKey };

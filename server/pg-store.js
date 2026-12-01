@@ -116,6 +116,35 @@ class PostgresStore {
     });
   }
 
+  /**
+   * Mã hoá các giá trị cũ còn đọc được, ở những cột mới được thêm vào danh sách mã hoá (các lần lưu sau chỉ
+   * ghi dòng có thay đổi nên dòng cũ không tự được mã hoá). targets: { bảng: [cột] }.
+   * Không đổi _seq vì nội dung thật không đổi. Trả về số giá trị đã mã hoá.
+   */
+  async encryptPlaintext(targets, encrypt, prefix) {
+    const readable = col => `NOT _deleted AND ${q(col)} <> '' AND NOT starts_with(${q(col)}, $1)`;
+    const pending = [];
+    for (const [t, cols] of Object.entries(targets)) {
+      for (const col of cols) {
+        if ((await this.pool.query(`SELECT 1 FROM ${q(t)} WHERE ${readable(col)} LIMIT 1`, [prefix])).rowCount) pending.push([t, col]);
+      }
+    }
+    if (!pending.length) return 0;
+    return this.tx(async c => {
+      await c.query('SELECT 1 FROM lc_meta WHERE id = 1 FOR UPDATE'); // xếp hàng cùng các lần ghi
+      let count = 0;
+      for (const [t, col] of pending) {
+        const pk = q(this.pkOf(t));
+        const { rows } = await c.query(`SELECT ${pk} AS pk, ${q(col)} AS value FROM ${q(t)} WHERE ${readable(col)}`, [prefix]);
+        for (const r of rows) {
+          await c.query(`UPDATE ${q(t)} SET ${q(col)} = $1 WHERE ${pk} = $2`, [encrypt(r.value), r.pk]);
+        }
+        count += rows.length;
+      }
+      return count;
+    });
+  }
+
   async getMeta() {
     const r = await this.pool.query('SELECT seq, version FROM lc_meta WHERE id = 1');
     return { seq: Number(r.rows[0]?.seq || 0), version: r.rows[0]?.version || null };

@@ -11,7 +11,10 @@
 const { createClient } = require('@libsql/client');
 const crypto = require('node:crypto');
 const { createStore, createMigrationSource } = require('./store');
-const { ENCRYPTED_COLUMNS, encryptRows, decryptRows, encryptValue, decryptValue } = require('./crypto-fields');
+const { ENCRYPTED_PREFIX, ENCRYPTED_COLUMNS, encryptRows, decryptRows, encryptValue, decryptValue } = require('./crypto-fields');
+
+// Cột được thêm vào danh sách mã hoá sau khi đã có dữ liệu: giá trị cũ được mã hoá khi khởi động (Postgres).
+const LATE_ENCRYPTED_COLUMNS = { disruptions: ['note'] };
 
 // Thứ tự bảng: bảng cha trước bảng con.
 const TABLES = [
@@ -872,6 +875,14 @@ async function initDatabase() {
           const { columns, rows } = loaded.tables[t];
           const i = columns.indexOf(pkOf(t));
           rows.forEach(r => rememberKey(t, r[i]));
+        }
+        // Phải chạy SAU loadSnapshot: giải mã được dữ liệu cũ nghĩa là khoá đúng. Khoá sai thì đã dừng ở trên,
+        // không mã hoá nhầm dữ liệu bằng khoá sai.
+        try {
+          const encrypted = await store.encryptPlaintext(LATE_ENCRYPTED_COLUMNS, encryptValue, ENCRYPTED_PREFIX);
+          if (encrypted) console.log(`[LifeCare DB] Đã mã hoá ${encrypted} giá trị cũ.`);
+        } catch (err) {
+          console.warn('[LifeCare DB] Chưa mã hoá được các giá trị cũ, sẽ thử lại lần khởi động sau:', err.message);
         }
         state.seq = loaded.seq;
         await syncGuestsPg();

@@ -88,6 +88,7 @@ Khi chạy, dữ liệu nằm trong một SQLite trong bộ nhớ. Sau mỗi tha
 **Mã hoá (AES-256-GCM)** bằng khoá `DATA_ENCRYPTION_KEY`. Các trường được mã hoá:
 - email, họ tên, ngày sinh, giới tính, mục tiêu cá nhân, tâm lý nền;
 - ngày/giờ của công việc, khung giờ, gián đoạn và tiến độ;
+- ghi chú của gián đoạn (với PostgreSQL, ghi chú cũ được tự mã hoá khi khởi động);
 - toàn bộ dữ liệu sức khoẻ và tâm trạng;
 - nội dung chat AI;
 - token phiên đăng nhập.
