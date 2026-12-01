@@ -228,6 +228,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   bindPlannerEvents();
   bindHealthEvents();
   bindMoodEvents();
+  bindDashTaskTabs();
   bindAiChat();
   bindSettings();
   bindProactiveBanner();
@@ -745,60 +746,90 @@ async function loadDashboard() {
   }
 }
 
-/**
- * Thẻ "Thân & tâm hôm nay": điểm cân bằng (vòng tròn) và 4 chỉ số.
- * Thân (giấc ngủ, năng lượng) màu xanh lá, tâm (căng thẳng, tâm trạng) màu tím.
- */
+/** Thẻ "Thân & tâm hôm nay": 4 chỉ số đã ghi HÔM NAY, điểm và trạng thái (cách tính ở wellbeing.js). */
 function renderBodyMind(dash) {
-  const h = dash.healthStatus.latestPhysical;
-  const m = dash.emotionalStatus.latestMood;
-  const setBar = (id, pct) => { document.getElementById(id).style.width = `${Math.max(0, Math.min(100, pct))}%`; };
-  let score = 50;
-
-  if (h && h.sleep_duration) {
-    const hrs = Number(h.sleep_duration);
-    if (hrs >= 7 && hrs <= 9) score += 20; else if (hrs >= 6) score += 10;
-    document.getElementById('dashSleepDuration').innerText = `${hrs} ${L('giờ', 'h')}`;
-    setBar('bmSleepBar', (hrs / 8) * 100);
-  } else {
-    document.getElementById('dashSleepDuration').innerText = t('pendingCheckin');
-    setBar('bmSleepBar', 0);
-  }
-
-  if (h && h.energy_level) {
-    score += h.energy_level * 3;
-    document.getElementById('bmEnergy').innerText = `${h.energy_level}/5`;
-    setBar('bmEnergyBar', h.energy_level * 20);
-  } else {
-    document.getElementById('bmEnergy').innerText = t('pendingCheckin');
-    setBar('bmEnergyBar', 0);
-  }
-
-  if (m && m.stress_level) {
-    score -= m.stress_level * 3;
-    document.getElementById('bmStress').innerText = `${m.stress_level}/5`;
-    setBar('bmStressBar', m.stress_level * 20);
-  } else {
-    document.getElementById('bmStress').innerText = t('pendingCheckin');
-    setBar('bmStressBar', 0);
-  }
-
+  const h = dash.healthStatus.latestPhysical || {};
+  const m = dash.emotionalStatus.todayMood || {};
+  const row = (textId, barId, text, pct) => {
+    document.getElementById(textId).innerText = text || t('pendingCheckin');
+    document.getElementById(barId).style.width = `${text ? Math.max(0, Math.min(100, pct)) : 0}%`;
+  };
+  const hours = Number(h.sleep_duration) || 0;
+  row('dashSleepDuration', 'bmSleepBar', hours && `${hours} ${L('giờ', 'h')}`, (hours / 8) * 100);
+  row('bmEnergy', 'bmEnergyBar', h.energy_level && `${h.energy_level}/5`, h.energy_level * 20);
+  row('bmStress', 'bmStressBar', m.stress_level && `${m.stress_level}/5`, m.stress_level * 20);
   const moodValue = document.getElementById('dashMoodValue');
-  if (m) moodValue.innerHTML = MoodUI.label(m.mood, 22); else moodValue.innerText = t('pendingCheckin');
+  if (m.mood) moodValue.innerHTML = MoodUI.label(m.mood, 22); else moodValue.innerText = t('pendingCheckin');
 
-  if (dash.taskStats && dash.taskStats.completionRate > 0) score += Math.round(dash.taskStats.completionRate * 0.15);
-  score = Math.max(20, Math.min(100, Math.round(score)));
-  const hasData = !!(h || m);
-  document.getElementById('wellbeingCircleScore').innerText = hasData ? score : '--';
-  document.getElementById('wellbeingRing').style.setProperty('--score', hasData ? score : 0);
-  document.getElementById('wellbeingStatusText').innerText = !hasData
-    ? L('Điểm danh để xem chỉ số hôm nay.', 'Check in to see today’s score.')
-    : score >= 75 ? t('wellbeingBalanced') : t('wellbeingNeedRest');
+  const r = Wellbeing.assess({ sleep: hours, energy: h.energy_level, stress: m.stress_level, mood: m.mood });
+  const signalText = {
+    stress: () => L(`căng thẳng ${m.stress_level}/5`, `stress ${m.stress_level}/5`),
+    mood: () => L(`tâm trạng ${MoodUI.name(m.mood).toLowerCase()}`, `feeling ${MoodUI.name(m.mood).toLowerCase()}`),
+    energy: () => L(`năng lượng ${h.energy_level}/5`, `energy ${h.energy_level}/5`),
+    sleep: () => L(`ngủ ${hours} giờ`, `${hours} h of sleep`)
+  };
+  const status = {
+    none: L('Điểm danh để xem chỉ số hôm nay.', 'Check in to see today’s score.'),
+    good: t('wellbeingBalanced'),
+    partial: L('Tín hiệu tốt, hãy ghi thêm chỉ số', 'Good signs so far, log a bit more'),
+    watch: r.signals.length ? L('Tạm ổn, có điểm cần chú ý', 'Okay, with something to watch') : L('Tạm ổn', 'Doing okay'),
+    rest: L('Hơi quá tải, bạn cần nghỉ ngơi', 'A bit overloaded, you need some rest'),
+    overload: L('Đang quá tải, hãy giảm bớt việc', 'Overloaded, lighten your day')
+  }[r.level];
+  const card = document.getElementById('todayWellbeingCard');
+  card.dataset.level = r.level;
+  document.getElementById('wellbeingCircleScore').innerText = r.score === null ? '--' : r.score;
+  document.getElementById('wellbeingRing').style.setProperty('--score', r.score || 0);
+  document.getElementById('wellbeingStatusText').innerText = status;
+
+  const reason = document.getElementById('wellbeingReason');
+  const reasons = r.signals.map(k => signalText[k]());
+  const reasonText = reasons.length ? `${L('Vì', 'Because of')}: ${reasons.join(', ')}.` : '';
+  const partialText = r.score !== null && r.known < r.total ? L(`Tính từ ${r.known}/${r.total} chỉ số đã ghi.`, `Based on ${r.known}/${r.total} metrics logged.`) : '';
+  reason.textContent = [reasonText, partialText].filter(Boolean).join(' ');
+  reason.hidden = !reason.textContent;
+
+  const how = document.getElementById('wellbeingHow');
+  how.hidden = r.score === null;
+  if (r.score === null) return;
+  const names = { sleep: t('bmSleep'), energy: t('bmEnergy'), stress: L('Căng thẳng (càng thấp điểm càng cao)', 'Stress (lower is better)'), mood: t('bmMood') };
+  document.getElementById('wellbeingHowBody').innerHTML = `
+    <ul>${Object.entries(r.parts).map(([k, v]) => `<li><span>${names[k]}</span><b>${v === null ? L('Chưa ghi', 'Not logged') : `${v}/100`}</b></li>`).join('')}
+      <li class="total"><span>${L('Trung bình', 'Average')}</span><b>${r.average}</b></li>
+      ${r.score < r.average ? `<li class="total"><span>${L(`Có ${r.signals.length} dấu hiệu cần chú ý: tối đa ${r.cap}`, `${r.signals.length} warning sign(s): capped at ${r.cap}`)}</span><b>${r.score}</b></li>` : ''}
+    </ul>
+    <p>${L('Số việc hoàn thành không làm tăng điểm. Điểm chỉ để tham khảo, không phải chẩn đoán y khoa.', 'Finished tasks do not raise the score. It is only a guide, not a medical diagnosis.')}</p>`;
 }
 
-function renderDashboardTasks(tasks) {
+// ---------- bộ lọc "Việc hôm nay"
+let dashTasks = [];
+let dashTaskFilter = 'all';
+const DASH_FILTERS = { all: () => true, todo: x => x.status !== 'completed', done: x => x.status === 'completed' };
+
+function bindDashTaskTabs() {
+  document.querySelectorAll('#dashTaskTabs [data-task-filter]').forEach(b => b.addEventListener('click', () => {
+    dashTaskFilter = b.dataset.taskFilter;
+    renderDashboardTasks(dashTasks);
+  }));
+}
+
+function renderDashboardTasks(allTasks) {
   const container = document.getElementById('dashTodayTasksList');
-  if (!tasks || tasks.length === 0) {
+  dashTasks = allTasks || [];
+  const tabs = document.getElementById('dashTaskTabs');
+  tabs.hidden = !dashTasks.length;
+  tabs.querySelectorAll('[data-task-filter]').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.taskFilter === dashTaskFilter));
+    b.querySelector('b').textContent = dashTasks.filter(DASH_FILTERS[b.dataset.taskFilter]).length;
+  });
+  const tasks = dashTasks.filter(DASH_FILTERS[dashTaskFilter]);
+  if (dashTasks.length && !tasks.length) {
+    container.innerHTML = `<p class="task-tabs-empty">${dashTaskFilter === 'todo'
+      ? L('🎉 Bạn đã xong hết việc hôm nay!', '🎉 All done for today!')
+      : L('Chưa có việc nào xong. Bắt đầu từ việc nhỏ nhất nhé.', 'Nothing done yet. Start with the smallest task.')}</p>`;
+    return;
+  }
+  if (!tasks.length) {
     container.innerHTML = `
       <div style="text-align: center; padding: 32px 16px; color: var(--text-muted);">
         <p style="font-size: 1.1rem; margin-bottom: 8px;">🕊️ ${t('noTasksToday')}</p>
@@ -836,11 +867,21 @@ async function loadScheduleRecommendations() {
   try {
     const res = await apiRequest('/api/schedule/recommendations');
     const summaryEl = document.getElementById('scheduleRecSummary');
-    if (res.recommendations && res.recommendations.length > 0) {
-      summaryEl.innerText = res.recommendations[0];
+    let recs = res.recommendations || [];
+    // Đang cần nghỉ / quá tải: gợi ý giảm việc, không khen lịch "hợp lý" trái với thẻ Thân & tâm
+    if (['rest', 'overload'].includes(document.getElementById('todayWellbeingCard').dataset.level)) {
+      const left = dashTasks.filter(DASH_FILTERS.todo);
+      const low = left.find(x => x.priority === 'low');
+      recs = [
+        !left.length ? L('Bạn đã xong việc hôm nay. Hãy dành thời gian nghỉ ngơi.', 'You are done for today. Take time to rest.')
+          : low ? L(`Hôm nay bạn cần nghỉ thêm. Còn ${left.length} việc, có thể dời "${low.title}" (ưu tiên thấp) sang ngày khác.`, `You need more rest today. ${left.length} tasks left; "${low.title}" (low priority) could move to another day.`)
+            : L(`Hôm nay bạn cần nghỉ thêm. Còn ${left.length} việc, hãy làm việc quan trọng nhất và dời việc chưa gấp.`, `You need more rest today. ${left.length} tasks left: do the most important one and move what can wait.`),
+        ...recs.filter(x => !x.startsWith('✅'))
+      ];
     }
+    if (recs.length) summaryEl.innerText = recs[0];
     const btn = document.getElementById('btnApplyScheduleRec');
-    const more = (res.recommendations || []).slice(1);
+    const more = recs.slice(1);
     btn.hidden = !more.length;
     btn.onclick = () => {
       const list = document.createElement('ul');
@@ -2041,6 +2082,7 @@ function bindSettings() {
         method: 'PUT',
         body: JSON.stringify({
           remind_water,
+          remind_cheer: document.getElementById('setRemindCheer').checked,
           remind_break,
           remind_health,
           remind_mood,
@@ -2138,6 +2180,7 @@ async function loadSettings() {
     const s = res.settings;
     if (s) {
       document.getElementById('setRemindWater').checked = !!s.remind_water;
+      document.getElementById('setRemindCheer').checked = s.remind_cheer !== 0;
       document.getElementById('setRemindBreak').checked = !!s.remind_break;
       document.getElementById('setRemindHealth').checked = !!s.remind_health;
       document.getElementById('setRemindMood').checked = !!s.remind_mood;

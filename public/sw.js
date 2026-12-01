@@ -1,20 +1,21 @@
-const CACHE_NAME = 'lifecare-cache-v40';
+const CACHE_NAME = 'lifecare-cache-v41';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/css/style.css?v=20261201c',
-  '/js/i18n.js?v=20261201c',
-  '/js/i18n-auto.js?v=20261201c',
-  '/js/mood-ui.js?v=20261201c',
-  '/js/app.js?v=20261201c',
-  '/js/planning-ui.js?v=20261201c',
-  '/js/chat-forms.js?v=20261201c',
-  '/js/create-studio.js?v=20261201c',
-  '/js/ai-sessions.js?v=20261201c',
-  '/js/ai-bubble.js?v=20261201c',
-  '/js/onboarding.js?v=20261201c',
-  '/js/push-ui.js?v=20261201c',
-  '/js/tour.js?v=20261201c',
+  '/css/style.css?v=20261201d',
+  '/js/i18n.js?v=20261201d',
+  '/js/i18n-auto.js?v=20261201d',
+  '/js/mood-ui.js?v=20261201d',
+  '/js/wellbeing.js?v=20261201d',
+  '/js/app.js?v=20261201d',
+  '/js/planning-ui.js?v=20261201d',
+  '/js/chat-forms.js?v=20261201d',
+  '/js/create-studio.js?v=20261201d',
+  '/js/ai-sessions.js?v=20261201d',
+  '/js/ai-bubble.js?v=20261201d',
+  '/js/onboarding.js?v=20261201d',
+  '/js/push-ui.js?v=20261201d',
+  '/js/tour.js?v=20261201d',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
@@ -88,13 +89,18 @@ self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'LifeCare', body: event.data ? event.data.text() : '' }; }
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (wins) => {
+      const tag = data.tag || 'lifecare';
+      // App đang mở: báo để app không nhắc lại đúng lời nhắc này
+      wins.forEach((w) => w.postMessage({ type: 'lifecare-push', tag, slot: data.slot || null }));
+      // Một số máy (VD Safari) thay thông báo cùng tag mà không báo lại: đóng cái cũ trước để lần nhắc lại vẫn kêu
+      try { (await self.registration.getNotifications({ tag })).forEach((n) => n.close()); } catch (e) { /* bỏ qua */ }
       // Mỗi lần nhận push đều PHẢI hiện thông báo: iPhone / Safari huỷ đăng ký nếu có push "im lặng".
       // Nếu app đang mở trên màn hình thì chỉ không rung / kêu thêm (cùng tag nên không hiện hai thông báo).
       const watching = wins.some((w) => w.visibilityState === 'visible' && w.focused);
       return self.registration.showNotification(data.title || 'LifeCare', {
         body: data.body || '',
-        tag: data.tag || 'lifecare',
+        tag,
         renotify: !watching,
         silent: watching,
         icon: '/icons/apple-touch-icon.png', // nhiều máy không hiện được icon SVG trong thông báo

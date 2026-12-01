@@ -6,11 +6,14 @@
  *   VAPID_SUBJECT                        (mailto:… hoặc https://…, mặc định là địa chỉ trang)
  *   CRON_SECRET                          (khoá bảo vệ /api/push/tick)
  * Một dịch vụ hẹn giờ bên ngoài (VD cron-job.org) gọi GET /api/push/tick khoảng 5 phút một lần,
- * kèm header "Authorization: Bearer <CRON_SECRET>". Mỗi lần gọi, máy chủ tìm việc vừa đến giờ / vừa hết giờ
- * theo múi giờ của từng thiết bị và gửi thông báo; mỗi việc chỉ nhắc một lần cho mỗi loại (bắt đầu / hết giờ).
+ * kèm header "Authorization: Bearer <CRON_SECRET>". Mỗi lần gọi, máy chủ gửi (theo múi giờ của thiết bị, trừ giờ yên tĩnh):
+ * - Công việc chưa xong: lặp lại theo "Nhắc lại nếu chưa xác nhận hoàn thành" từ lúc bắt đầu đến khi xong hoặc hết giờ;
+ *   hết giờ mà vẫn chưa xong thì hỏi han nhẹ nhàng thêm vài lần trong 1 giờ (MAX_MISSED, MISSED_MIN_GAP).
+ * - Uống nước và lời chúc / câu đùa / động lực: xem server/reminders.js.
  */
 const crypto = require('node:crypto');
 const P = require('./planning');
+const R = require('./reminders');
 
 let webpush = null;
 
@@ -42,8 +45,9 @@ function isPushConfigured() {
   }
 }
 
-const START_WINDOW = 10; // phút: nhắc "đến giờ" trong 10 phút đầu (cron 5 phút/lần không bị lỡ)
-const END_WINDOW = 15;   // phút: nhắc "đã hết giờ, xong chưa?" trong 15 phút sau giờ kết thúc
+const AFTER_END = 60;        // phút: còn nhắc "xong chưa?" sau giờ kết thúc (giống lúc đang mở app)
+const MAX_WATER = 20;        // chặn trên cho một ngày
+const JITTER_MS = 90 * 1000; // dịch vụ hẹn giờ có thể gọi sớm hơn một chút
 const hm = s => { const [h, m] = String(s || '').split(':').map(Number); return h * 60 + m; };
 const subId = endpoint => 'push_' + crypto.createHash('sha256').update(String(endpoint)).digest('hex').slice(0, 24);
 
@@ -79,16 +83,14 @@ const isSubscribed = async (db, userId, endpoint) =>
 const countSubscriptions = async (db, userId) =>
   (await db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?').get(userId)).n;
 
-function inQuiet(settings, nowMin) {
-  if (!settings || !settings.quiet_hours_start || !settings.quiet_hours_end) return false;
-  const a = hm(settings.quiet_hours_start), b = hm(settings.quiet_hours_end);
-  return a <= b ? nowMin >= a && nowMin < b : nowMin >= a || nowMin < b;
-}
-
 /** Gửi tới một thiết bị. Trả về { ok, gone, code }: gone = thiết bị đã huỷ đăng ký (đã xoá khỏi danh sách). */
-async function sendTo(db, sub, payload) {
+async function sendTo(db, sub, payload, { urgency = 'high', ttl = 1800 } = {}) {
   try {
-    await lib().sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), { TTL: 1800, urgency: 'high' });
+    await lib().sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload), {
+      TTL: ttl, urgency,
+      // Máy đang mất mạng: lời nhắc mới thay lời nhắc cũ cùng loại, không dồn thành nhiều thông báo
+      topic: crypto.createHash('sha256').update(String(payload.tag || 'lifecare')).digest('base64url').slice(0, 32)
+    });
     return { ok: true };
   } catch (err) {
     // Thiết bị đã huỷ đăng ký / hết hạn: xoá
@@ -99,51 +101,111 @@ async function sendTo(db, sub, payload) {
   }
 }
 
-/** Gửi thông báo nhắc việc tới hạn. Trả về { sent, failed, devices } để xem được trong nhật ký của dịch vụ hẹn giờ. */
+/**
+ * Gửi một lời nhắc tới mọi thiết bị của người dùng nếu đã tới lượt, rồi ghi lại lần gửi.
+ * every: số phút giữa hai lần (0 = chỉ một lần); max: số lần tối đa cho khoá này.
+ * Không tới được thiết bị nào vì lỗi tạm thời thì trả lại trạng thái cũ để lần hẹn giờ sau thử lại.
+ */
+async function remind(db, userId, list, { key, every = 0, max = 1, urgency, ttl, build }, stats) {
+  const prev = await db.prepare('SELECT sent_at, times FROM push_sent WHERE id = ?').get(key);
+  const times = prev ? Number(prev.times) || 1 : 0;
+  if (times >= max) return;
+  if (prev && Date.now() - Date.parse(prev.sent_at) < every * 60000 - JITTER_MS) return;
+  const nowIso = new Date().toISOString();
+  if (prev) await db.prepare('UPDATE push_sent SET sent_at = ?, times = ? WHERE id = ?').run(nowIso, times + 1, key);
+  else await db.prepare('INSERT INTO push_sent (id, user_id, sent_at, times) VALUES (?, ?, ?, 1)').run(key, userId, nowIso);
+  let delivered = false, retry = false;
+  for (const sub of list) {
+    const r = await sendTo(db, sub, { url: '/', ...build(sub.language === 'en', times) }, { urgency, ttl });
+    if (r.ok) { stats.sent++; delivered = true; }
+    else { stats.failed++; if (!r.gone) retry = true; }
+  }
+  if (!delivered && retry) {
+    if (prev) await db.prepare('UPDATE push_sent SET sent_at = ?, times = ? WHERE id = ?').run(prev.sent_at, times, key);
+    else await db.prepare('DELETE FROM push_sent WHERE id = ?').run(key);
+  }
+}
+
+/** Mã các công việc người dùng đã bỏ tích trong danh sách nhắc. */
+function mutedTasks(settings) {
+  try {
+    const ids = JSON.parse((settings && settings.remind_off) || '[]');
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Mọi lời nhắc của một người: công việc (lặp lại đến khi xong), uống nước, lời chúc. */
+async function tickUser(db, userId, list, stats) {
+  const settings = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(userId);
+  const now = P.localNow(list[0].tz || undefined);
+  const nowMin = hm(now.time);
+  if (R.inQuiet(settings, nowMin)) return; // giờ yên tĩnh: không gửi bất kỳ lời nhắc nào
+  const ttl = R.pushTtl(settings, nowMin);
+
+  if (!(settings && R.isOff(settings.remind_tasks))) {
+    const repeat = Number(settings && settings.remind_repeat_minutes) || 15;
+    const muted = mutedTasks(settings);
+    const tasks = await db.prepare("SELECT id, title, start_time, end_time, duration_minutes, status FROM tasks WHERE user_id = ? AND date = ? AND start_time IS NOT NULL AND start_time != ''")
+      .all(userId, now.date);
+    for (const t of tasks) {
+      if (t.status === 'completed' || muted.has(t.id)) continue;
+      const start = hm(t.start_time);
+      const end = t.end_time ? hm(t.end_time) : start + (t.duration_minutes || 30);
+      if (nowMin < start || nowMin > end + AFTER_END) continue;
+      const ended = nowMin >= end;
+      const task = { title: t.title, start: t.start_time, end: t.end_time || P.toHM(Math.min(end, 1439)) };
+      await remind(db, userId, list, {
+        key: `${t.id}|${now.date}|${ended ? 'end' : 'start'}`, urgency: 'high', ttl,
+        // Trong giờ làm: lặp đều đến khi xong hoặc hết giờ. Hết giờ mà chưa xong: hỏi han vài lần, thưa hơn.
+        every: ended ? Math.max(repeat, R.MISSED_MIN_GAP) : repeat,
+        max: ended ? R.MAX_MISSED : Infinity,
+        build: (en, times) => ({ ...R.taskMessage({ task, ended, times })(en), tag: `task-${t.id}` })
+      }, stats);
+    }
+  }
+
+  const user = await db.prepare('SELECT id, psych_profile FROM users WHERE id = ?').get(userId);
+  const slot = R.cheerSlot(settings, user, nowMin);
+  const ml = await R.waterToday(db, userId, now.date);
+  const water = R.waterNeeded(settings, user, nowMin, ml);
+  if (!slot && !water) return;
+  const gentle = await R.isHardDay(db, userId, now.date);
+  if (water) {
+    const message = R.waterMessage({ userId, date: now.date, nowMin, ml, gentle });
+    await remind(db, userId, list, {
+      key: `water|${userId}|${now.date}`, every: R.planFor(settings).water_minutes, max: MAX_WATER, urgency: 'normal', ttl,
+      build: en => ({ ...message(en), tag: 'water' })
+    }, stats);
+  }
+  if (slot) {
+    const message = R.cheerMessage({ userId, date: now.date, slot, gentle });
+    await remind(db, userId, list, {
+      key: `cheer|${userId}|${now.date}|${slot}`, urgency: 'normal', ttl,
+      build: en => ({ ...message(en), tag: 'cheer', slot })
+    }, stats);
+  }
+}
+
+/** Gửi mọi lời nhắc tới lượt. Trả về { sent, failed, devices } để xem được trong nhật ký của dịch vụ hẹn giờ. */
 async function tick(db) {
   if (!isPushConfigured()) return { sent: 0, failed: 0, reason: 'VAPID keys missing or invalid' };
   const subs = await db.prepare('SELECT * FROM push_subscriptions').all();
   const byUser = new Map();
   subs.forEach(s => { if (!byUser.has(s.user_id)) byUser.set(s.user_id, []); byUser.get(s.user_id).push(s); });
-  let sent = 0, failed = 0;
-  const nowIso = new Date().toISOString();
+  const stats = { sent: 0, failed: 0 };
   for (const [userId, list] of byUser) {
-    const settings = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(userId);
-    if (settings && Number(settings.remind_tasks) === 0) continue;
-    const now = P.localNow(list[0].tz || undefined);
-    const nowMin = hm(now.time);
-    if (inQuiet(settings, nowMin)) continue;
-    const tasks = await db.prepare("SELECT id, title, start_time, end_time, duration_minutes, status FROM tasks WHERE user_id = ? AND date = ? AND start_time IS NOT NULL AND start_time != ''")
-      .all(userId, now.date);
-    for (const t of tasks) {
-      if (t.status === 'completed') continue;
-      const start = hm(t.start_time);
-      const end = t.end_time ? hm(t.end_time) : start + (t.duration_minutes || 30);
-      let kind = null;
-      if (nowMin >= start && nowMin < start + START_WINDOW) kind = 'start';
-      else if ((!settings || Number(settings.remind_overdue) !== 0) && nowMin >= end && nowMin < end + END_WINDOW) kind = 'end';
-      if (!kind) continue;
-      const logId = `${t.id}|${now.date}|${kind}`;
-      if (await db.prepare('SELECT 1 AS x FROM push_sent WHERE id = ?').get(logId)) continue;
-      await db.prepare('INSERT INTO push_sent (id, user_id, sent_at) VALUES (?, ?, ?)').run(logId, userId, nowIso);
-      let delivered = false, retry = false;
-      for (const sub of list) {
-        const en = sub.language === 'en';
-        const time = `${t.start_time}${t.end_time ? '–' + t.end_time : ''}`;
-        const payload = kind === 'start'
-          ? { title: en ? "⏰ It's time" : '⏰ Đến giờ thực hiện', body: `${t.title} (${time})`, tag: `task-${t.id}`, url: '/' }
-          : { title: en ? '⏰ Time is up — done yet?' : '⏰ Đã qua giờ, bạn làm xong chưa?', body: `${t.title} (${time})`, tag: `task-${t.id}`, url: '/' };
-        const r = await sendTo(db, sub, payload);
-        if (r.ok) { sent++; delivered = true; }
-        else { failed++; if (!r.gone) retry = true; }
-      }
-      // Chưa tới được thiết bị nào: bỏ đánh dấu "đã nhắc" để lần hẹn giờ sau thử lại (vẫn trong khung giờ nhắc)
-      if (!delivered && retry) await db.prepare('DELETE FROM push_sent WHERE id = ?').run(logId);
+    try {
+      await tickUser(db, userId, list, stats);
+    } catch (err) { // lỗi của một người không được chặn lời nhắc của người khác
+      stats.errors = (stats.errors || 0) + 1;
+      console.error('[LifeCare Push] Lỗi khi nhắc một người dùng:', err.message);
     }
   }
   // Dọn nhật ký đã gửi cũ hơn 3 ngày
   await db.prepare('DELETE FROM push_sent WHERE sent_at < ?').run(new Date(Date.now() - 3 * 86400000).toISOString());
-  return { sent, failed, devices: subs.length };
+  return { ...stats, devices: subs.length };
 }
 
 /** Gửi thử một thông báo tới các thiết bị của người dùng (nút "Gửi thử" trong Cài đặt). */

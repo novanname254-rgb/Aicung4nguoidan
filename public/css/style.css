@@ -2699,3 +2699,53 @@ label.mood-option-btn:has(input:focus-visible), .score-scale label:has(input:foc
   label.mood-option-btn { transition: none; }
   label.mood-option-btn:hover { transform: none; }
 }
+
+/* ==========================================================
+   Trang Hôm nay: bộ lọc việc, trạng thái thân & tâm, nút AI; thẻ lời chúc
+   ========================================================== */
+.task-tabs { display: inline-flex; gap: 4px; margin: 14px 0 4px; padding: 4px; max-width: 100%; border-radius: var(--radius-md); background: var(--bg-subtle); }
+.task-tabs[hidden] { display: none; }
+.task-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--text-main); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.task-tabs button b { min-width: 20px; padding: 1px 6px; border-radius: var(--radius-full); background: var(--bg-card); font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+.task-tabs button[aria-pressed="true"] { background: var(--bg-card); color: var(--text-heading); box-shadow: var(--shadow-sm); }
+.task-tabs button[aria-pressed="true"] b { background: var(--primary-light); color: var(--primary); }
+.task-tabs button:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+.task-tabs-empty { margin: 0; padding: 28px 12px; text-align: center; color: var(--text-muted); }
+
+#todayWellbeingCard[data-level="watch"] .bm-ring, #todayWellbeingCard[data-level="rest"] .bm-ring { background: conic-gradient(#E8A33A calc(var(--score) * 1%), var(--bg-subtle) 0); }
+#todayWellbeingCard[data-level="overload"] .bm-ring { background: conic-gradient(#D9534F calc(var(--score) * 1%), var(--bg-subtle) 0); }
+#todayWellbeingCard[data-level="rest"] #wellbeingStatusText { color: var(--warn); }
+#todayWellbeingCard[data-level="overload"] #wellbeingStatusText { color: var(--bad); }
+.bm-reason { margin: 4px 0 0; font-size: 0.8rem; line-height: 1.45; color: var(--text-muted); }
+.bm-how { margin-top: 14px; font-size: 0.8rem; color: var(--text-main); }
+.bm-how[hidden] { display: none; }
+.bm-how summary { width: max-content; padding: 4px 0; cursor: pointer; color: var(--primary); font-weight: 600; }
+.bm-how ul { display: grid; gap: 5px; margin: 8px 0; padding: 0; list-style: none; }
+.bm-how li { display: flex; justify-content: space-between; gap: 12px; }
+.bm-how li b { flex-shrink: 0; color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.bm-how .total { padding-top: 5px; border-top: 1px solid var(--border-color); font-weight: 600; }
+.bm-how p { margin: 0; line-height: 1.45; color: var(--text-muted); }
+
+.ai-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.ai-fix small { flex: 1 1 180px; color: var(--text-main); line-height: 1.4; }
+.btn-ai { position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 18px; border: 0; border-radius: var(--radius-full); background: linear-gradient(120deg, #2449A0, #6A3FC0); color: #fff; font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; box-shadow: 0 6px 18px -6px rgba(106, 63, 192, 0.7); transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.btn-ai::before { content: ''; position: absolute; inset: -3px; z-index: -1; border: 2px solid #9B7BEA; border-radius: inherit; animation: aiRing 2.4s ease-out infinite; }
+.btn-ai:hover { transform: translateY(-1px); box-shadow: 0 10px 24px -6px rgba(106, 63, 192, 0.85); }
+.btn-ai:focus-visible { outline: 3px solid var(--primary); outline-offset: 5px; }
+.btn-ai-spark { animation: aiSpark 2.4s ease-in-out infinite; }
+@keyframes aiRing { 0% { opacity: 0.9; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.06, 1.22); } }
+@keyframes aiSpark { 50% { transform: scale(1.25) rotate(12deg); } }
+
+.reminder-card.cheer { border-left-color: var(--mind); }
+.cheer-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .btn-ai, .btn-ai::before, .btn-ai-spark { animation: none; transition: none; }
+  .btn-ai:hover { transform: none; }
+}
+@media (max-width: 480px) {
+  .task-tabs { display: flex; }
+  .task-tabs button { flex: 1 1 auto; justify-content: center; gap: 4px; min-height: 44px; padding: 6px 4px; font-size: 0.78rem; white-space: nowrap; }
+  .task-tabs button b { min-width: 18px; padding: 1px 5px; }
+}
+.reminder-line { margin: 4px 0 6px; font-size: 0.86rem; line-height: 1.45; color: var(--text-main); }
+.quiet-hint { margin: -6px 0 16px; font-size: 0.8rem; }
