@@ -40,8 +40,35 @@ const PushUI = (() => {
     test.hidden = state !== 'on';
   }
 
+  /** Dịch vụ hẹn giờ có đang gọi máy chủ đều không (không gọi thì không có lời nhắc nào khi đã tắt app). */
+  function renderTick(tick) {
+    const el = $('pushTickText');
+    if (!el) return;
+    el.hidden = tick === undefined;
+    if (tick === undefined) return;
+    const repeat = (AppState.settings && AppState.settings.remind_repeat_minutes) || 15;
+    const ago = !tick ? '' : tick.ageMinutes < 1 ? L('vừa xong', 'just now') : L(`${tick.ageMinutes} phút trước`, `${tick.ageMinutes} min ago`);
+    // Bộ hẹn giờ 5 phút/lần có thể trễ một chút: chỉ báo khi lỡ hẳn vài lần
+    const stopped = tick && tick.ageMinutes > Math.max(12, Math.min(tick.gapMinutes || 0, 60) * 2);
+    const slow = tick && !stopped && tick.gapMinutes > Math.max(repeat, 5) + 2;
+    el.classList.toggle('warn', !tick || !!stopped || !!slow);
+    if (!tick) {
+      el.textContent = L('⚠️ Chưa ghi nhận lần kiểm tra nhắc việc nào. Nếu vừa bật hoặc vừa cập nhật app, đợi khoảng 10 phút rồi mở lại trang này. Nếu vẫn vậy, dịch vụ hẹn giờ chưa chạy nên sẽ không có lời nhắc khi đã tắt app.',
+        '⚠️ No reminder check recorded yet. If you just turned this on or updated the app, wait about 10 minutes and reopen this page. If it stays like this, the scheduler is not running, so there are no reminders when the app is closed.');
+    } else if (stopped) {
+      el.textContent = L(`⚠️ Máy chủ kiểm tra nhắc việc lần cuối: ${ago}. Dịch vụ hẹn giờ có vẻ đã ngừng nên sẽ không có lời nhắc khi đã tắt app.`,
+        `⚠️ Last reminder check by the server: ${ago}. The scheduler seems to have stopped, so there are no reminders when the app is closed.`);
+    } else if (slow) {
+      el.textContent = L(`⚠️ Máy chủ kiểm tra nhắc việc lần cuối: ${ago}. Hai lần gần nhất cách nhau ${tick.gapMinutes} phút nên khi tắt app không thể nhắc đúng mỗi ${repeat} phút.`,
+        `⚠️ Last reminder check by the server: ${ago}. The last two checks were ${tick.gapMinutes} minutes apart, so it can’t remind you every ${repeat} minutes when the app is closed.`);
+    } else {
+      el.textContent = L(`✅ Máy chủ kiểm tra nhắc việc lần cuối: ${ago}.`, `✅ Last reminder check by the server: ${ago}.`);
+    }
+  }
+
   async function refresh() {
     if (!$('pushStatusText')) return;
+    renderTick(undefined); // chỉ hiện khi thiết bị này đang bật
     if (!supported()) {
       return render('na', ios() && !standalone()
         ? L('iPhone: bấm Chia sẻ → "Thêm vào Màn hình chính", mở LifeCare từ đó rồi bật lại ở đây.', 'iPhone: tap Share → “Add to Home Screen”, open LifeCare from there, then turn this on.')
@@ -59,6 +86,7 @@ const PushUI = (() => {
         registered = (await apiRequest('/api/push/check', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) })).registered;
       } catch (e) { return render('na', L('Không kiểm tra được.', 'Could not check.')); }
     }
+    if (registered) renderTick(status.lastTick || null);
     if (registered) return render('on', L('Đang bật trên thiết bị này. Bạn sẽ được nhắc cả khi đã đóng app.', 'On for this device. You will be reminded even when the app is closed.'));
     if (Notification.permission === 'denied') return render('na', L('Thông báo đang bị chặn. Mở cài đặt trang web của trình duyệt để cho phép.', 'Notifications are blocked. Allow them in your browser’s site settings.'));
     render('off', sub

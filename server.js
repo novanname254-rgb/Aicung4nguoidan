@@ -1259,7 +1259,7 @@ async function routeRequest(req, res) {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
         if (pathname === '/api/push/status' && method === 'GET') {
-          return sendJSON(res, 200, { success: true, configured: Push.isPushConfigured(), publicKey: Push.publicKey(), devices: await Push.countSubscriptions(db, user.id) });
+          return sendJSON(res, 200, { success: true, configured: Push.isPushConfigured(), publicKey: Push.publicKey(), devices: await Push.countSubscriptions(db, user.id), lastTick: await Push.lastTick(db, user.id) });
         }
         if (method !== 'POST') return sendJSON(res, 405, { success: false, message: 'Method not allowed.' });
         const body = await parseBody(req);

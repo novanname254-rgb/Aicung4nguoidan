@@ -1597,17 +1597,34 @@ function uploadRemindOff() {
 }
 
 /**
- * Máy chủ cũng nhắc thiết bị này (Web Push) thì app chờ thêm vài phút để không nhắc hai lần;
- * quá thời gian đó mà máy chủ chưa nhắc (VD dịch vụ hẹn giờ bị dừng) thì app tự nhắc.
+ * Lời chúc, nghỉ mắt, điểm danh...: máy chủ cũng nhắc thiết bị này (Web Push) thì app chờ thêm vài phút để không
+ * nhắc hai lần. Công việc và uống nước KHÔNG chờ (phải đúng số phút đã chọn): chống trùng bằng onPushShown.
  */
 const PUSH_GRACE_MS = 7 * 60000;
-const pushGrace = () => (typeof PushUI !== 'undefined' && PushUI.isOn() ? PUSH_GRACE_MS : 0);
+const pushOn = () => typeof PushUI !== 'undefined' && PushUI.isOn();
+const pushGrace = () => (pushOn() ? PUSH_GRACE_MS : 0);
 
-/** Máy chủ vừa nhắc xong (service worker báo): tính là đã nhắc, để app không nhắc lại ngay. */
-function onPushShown({ tag, slot }) {
+/** App vừa TỰ nhắc (own) ngay trước push này: cùng một lượt nhắc, push không cần kêu nữa. */
+const isDuplicatePush = (own, at, everyMs) => !!own && at - own < Math.min(everyMs / 2, PUSH_GRACE_MS);
+
+/** Số ms giữa hai lần nhắc một việc: trong giờ làm theo cài đặt; sau khi hết giờ thì thưa hơn. */
+function taskGapMs(ended) {
+  const repeat = (AppState.settings && AppState.settings.remind_repeat_minutes) || 15;
+  return (ended ? Math.max(repeat, (AppState.reminderPlan && AppState.reminderPlan.missed_gap) || 15) : repeat) * 60000;
+}
+
+/**
+ * Service worker vừa nhận push (lúc `at`). Trả về true nếu push nên im lặng.
+ * Push sẽ kêu thì tính là đã nhắc, để app không nhắc lại ngay. Chỉ im lặng khi CHẮC CHẮN app vừa tự nhắc
+ * hoặc người dùng không muốn nghe: app chạy nền có thể bị tạm dừng bất cứ lúc nào, không được trông vào "lát nữa app sẽ nhắc".
+ */
+function onPushShown({ tag, slot, at = Date.now() }) {
+  const muted = tag !== 'lifecare-test' && !document.hidden && !remindSoundOn(); // đang xem app và đã tắt âm báo
+  const late = Date.now() - at > 60000; // app vừa hết bị tạm dừng, push đã hiện từ trước: chỉ ghi nhớ giờ nhắc
   if (tag === 'water') {
     const st = Water.state();
-    st.last = Date.now();
+    if (at < st.snoozeUntil || isDuplicatePush(st.own, at, Water.everyMin() * 60000)) return true;
+    st.last = Math.max(st.last, at);
     Water.save(st);
   } else if (tag === 'cheer' && slot) Cheer.markShown(slot);
   else if (String(tag).startsWith('extra-')) ExtraReminders.mark(tag.slice(6));
@@ -1615,11 +1632,21 @@ function onPushShown({ tag, slot }) {
     const id = tag.slice(5);
     const st = reminderState();
     const task = Reminders.tasks.find(x => x.id === id);
-    // App đang hiện trên màn hình: vẫn cần thẻ có nút "Đã xong", chỉ không kêu thêm
-    if (!document.hidden && task && task.status !== 'completed') showTaskReminder(task, isPastEnd(task), { alert: false, times: countIn(st.entries[id], task) });
-    st.entries[id] = { ...(st.entries[id] || {}), last: Date.now(), ...(task ? { phase: isPastEnd(task) ? 'end' : 'start', count: countIn(st.entries[id], task) + 1 } : {}) };
+    const e = st.entries[id] || (st.entries[id] = {});
+    if (at < e.snoozeUntil || remindOffSet().has(id) || (task && task.status === 'completed')) return true;
+    if (task && !late) {
+      const ended = isPastEnd(task);
+      const phase = ended ? 'end' : 'start';
+      if (e.phase === phase && isDuplicatePush(e.own, at, taskGapMs(ended))) return true;
+      const times = countIn(e, task);
+      // App đang hiện trên màn hình: vẫn cần thẻ có nút "Đã xong"; tiếng thì để thông báo push phát
+      if (!document.hidden) showTaskReminder(task, ended, { alert: false, times });
+      Object.assign(e, { phase, count: times + 1 });
+    }
+    e.last = Math.max(e.last || 0, at);
     saveReminderState();
   }
+  return muted;
 }
 /** Số lần đã nhắc việc này trong giai đoạn hiện tại (trong giờ làm / sau khi hết giờ). */
 const countIn = (entry, task) => (entry && entry.phase === (isPastEnd(task) ? 'end' : 'start') ? entry.count || 0 : 0);
@@ -1647,10 +1674,7 @@ const quietNow = () => !AppState.settings || inQuietHours(AppState.settings);
 const TIMER_SLACK_MS = 15000; // bộ đếm 30 giây có thể chạy sớm vài mili giây: không để lần nhắc bị trễ dần
 function checkReminders() {
   if (quietNow() || AppState.settings.remind_tasks === 0) return;
-  const s = AppState.settings;
-  const gapAfterEnd = Math.max(s.remind_repeat_minutes || 15, (AppState.reminderPlan && AppState.reminderPlan.missed_gap) || 15) * 60000;
   const maxMissed = (AppState.reminderPlan && AppState.reminderPlan.missed.length) || 3;
-  const repeatMs = (s.remind_repeat_minutes || 15) * 60000;
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const st = reminderState();
   const off = remindOffSet();
@@ -1662,16 +1686,13 @@ function checkReminders() {
     if (nowMin < start || nowMin > end + 60) continue; // chỉ nhắc từ lúc bắt đầu tới 1 giờ sau khi kết thúc
     const e = st.entries[t.id] || (st.entries[t.id] = {});
     if (e.snoozeUntil && Date.now() < e.snoozeUntil) continue;
-    // Đang ẩn app: nhường máy chủ nhắc trước. Đang xem app thì hiện thẻ ngay.
-    const grace = document.hidden ? pushGrace() : 0;
     const ended = nowMin >= end;
     const phase = ended ? 'end' : 'start';
     const count = e.phase === phase ? e.count || 0 : 0; // vừa hết giờ: hỏi ngay, không chờ hết khoảng nhắc lại
-    if (!count && grace && (nowMin - (ended ? end : start)) * 60000 < grace) continue;
-    if (count && Date.now() - e.last < (ended ? gapAfterEnd : repeatMs) + grace - TIMER_SLACK_MS) continue;
+    if (count && Date.now() - e.last < taskGapMs(ended) - TIMER_SLACK_MS) continue;
     if (ended && count >= maxMissed) continue;
     showTaskReminder(t, ended, { times: count });
-    Object.assign(e, { last: Date.now(), phase, count: count + 1 });
+    Object.assign(e, { last: Date.now(), own: Date.now(), phase, count: count + 1 });
     saveReminderState();
   }
 }
@@ -1800,7 +1821,7 @@ function updateRemindSoundNote() {
   let extra = '';
   if (st.remind_tasks === 0) extra = ' ' + L('⚠️ Nhắc công việc đang tắt trong Cài đặt.', '⚠️ Task reminders are turned off in Settings.');
   else if (inQuietHours(st)) extra = ' ' + L(`🌙 Đang trong giờ yên lặng (${st.quiet_hours_start}–${st.quiet_hours_end}) nên tạm không nhắc.`, `🌙 Quiet hours (${st.quiet_hours_start}–${st.quiet_hours_end}): reminders are paused.`);
-  el.textContent = msg + ' ' + (pushGrace()
+  el.textContent = msg + ' ' + (pushOn()
     ? L('Máy chủ cũng nhắc thiết bị này khi bạn đã tắt LifeCare.', 'The server also reminds this device when LifeCare is closed.')
     : L('Nhắc việc chỉ chạy khi LifeCare đang mở. Muốn được nhắc cả khi tắt app, bật "Nhắc cả khi đã tắt app" trong Cài đặt.', 'Reminders only run while LifeCare is open. To get them when it is closed, turn on reminders when closed in Settings.')) + extra;
 }
@@ -1931,7 +1952,10 @@ function startReminderEngine() {
   // Điện thoại tạm dừng bộ đếm khi app chạy nền: quay lại app thì kiểm tra ngay
   document.addEventListener('visibilitychange', () => { if (!document.hidden && AppState.token) loadReminderSettings().then(() => { refreshReminderTasks(); Water.check(); Cheer.check(); ExtraReminders.check(); }); });
   navigator.serviceWorker?.addEventListener('message', e => {
-    if (e.data && e.data.type === 'lifecare-push') onPushShown(e.data);
+    if (e.data && e.data.type === 'lifecare-push') {
+      let silent = false;
+      try { silent = onPushShown(e.data); } finally { e.ports[0]?.postMessage({ silent }); } // lỗi gì thì push vẫn kêu
+    }
     if (e.data && e.data.type === 'lifecare-open') openReminderUrl(e.data.url);
   });
 }
