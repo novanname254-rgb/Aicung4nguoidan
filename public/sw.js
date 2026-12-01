@@ -1,8 +1,8 @@
-const CACHE_NAME = 'lifecare-cache-v44';
+const CACHE_NAME = 'lifecare-cache-v45';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/css/style.css?v=20261201f',
+  '/css/style.css?v=20261201g',
   '/js/i18n.js?v=20261201f',
   '/js/i18n-auto.js?v=20261201f',
   '/js/mood-ui.js?v=20261201f',
