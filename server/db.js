@@ -102,6 +102,8 @@ const SCHEMA = `
     goal_id TEXT,
     duration_minutes INTEGER,
     deadline TEXT,
+    series_id TEXT,
+    repeat_until TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -128,6 +130,9 @@ const SCHEMA = `
     start_time TEXT NOT NULL,
     end_time TEXT NOT NULL,
     days TEXT NOT NULL,
+    start_date TEXT,
+    end_date TEXT,
+    skip_dates TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE

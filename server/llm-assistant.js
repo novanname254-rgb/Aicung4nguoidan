@@ -11,6 +11,7 @@
 
 const crypto = require('node:crypto');
 const P = require('./planning');
+const Series = require('./series');
 const { checkGoal } = require('./goal-check');
 const Conv = require('./conversations');
 
@@ -47,7 +48,7 @@ const INTENT_HINTS = {
   disruption: `The user just declared a disruption (already saved). Re-plan the affected pending tasks by priority, deadline and time left: find free slots before each deadline, keep urgent/high-priority work, shorten or split long tasks, push or drop low-priority ones. Do NOT just move everything to tomorrow or overload one day. Explain briefly what moved and why.`,
   goal_breakdown: `Break the goal into concrete tasks (create_goal first if it doesn't exist) with duration_minutes, priority and deadline, in a sensible order, placed with find_free_slots before the goal deadline (prefer study slots and the best focus time, respect max focus minutes). If it doesn't fit, say so and propose options.`,
   allocate_free_time: `Allocate the user's free time in the given range (default rest of this week) with find_free_slots: fill a reasonable share, not all, with work toward active goals and habits, respecting energy, focus time and breaks.`,
-  create_schedule: `The user is building a new schedule in the "Create" screen. Their answers (goal, deadline, daily time, intake form with sleep/wake and school/work hours) are in the message and <app_state>. Answer ONLY with a JSON object: {"reply": string, "tasks": [{"title": string, "date": "YYYY-MM-DD", "start_time": "HH:MM", "end_time": "HH:MM", "category": "Study"|"Work"|"Exercise"|"Personal"|"Rest"|"Other", "priority": "low"|"medium"|"high"}]}. FIRST check the goal is realistic (see Realism); if it is not, return "tasks": [] and explain in "reply" (one or two sentences, offer a realistic target). Otherwise "tasks" is the WHOLE draft for the next 7 days; never place a task after the goal deadline. If a draft already exists, the message is a change request or a question: apply ONLY the change they asked for (move one session, shorten sessions, drop a day, change the time of day...) and return the full draft with every other task unchanged; never start over. If it is just a question, answer it in "reply" and return the draft unchanged. If they mention new hours, session length, daily time, deadline or goal in their message, follow that instead of the intake. This week is a template: when the user applies it, the app repeats it every week until the deadline, so make it a steady weekly routine (same days and times each week), not a one-off. Every task must sit fully inside one of the "free slots" in <app_state>; never overlap each other. Use the user's daily time for the goal, split into sessions no longer than their max focus minutes, at their best focus time when possible, with breaks between sessions. "reply" is 1-3 short lines in the reply language: answer their question or say what changed (for a first draft: what it covers and that they can press "Áp dụng vào thời gian biểu" or ask for changes). Nothing is saved until they press it.`,
+  create_schedule: `The user is building a new schedule in the "Create" screen. Their answers (goal, deadline, daily time, intake form with sleep/wake and school/work hours) are in the message and <app_state>. Answer ONLY with a JSON object: {"reply": string, "tasks": [{"title": string, "date": "YYYY-MM-DD", "start_time": "HH:MM", "end_time": "HH:MM", "category": "Study"|"Work"|"Exercise"|"Personal"|"Rest"|"Other", "priority": "low"|"medium"|"high"}]}. FIRST check the goal is realistic (see Realism); if it is not, return "tasks": [] and explain in "reply" (one or two sentences, offer a realistic target). Otherwise "tasks" is the WHOLE draft for the next 7 days; never place a task after the goal deadline. If a draft already exists, the message is a change request or a question: apply ONLY the change they asked for (move one session, shorten sessions, drop a day, change the time of day...) and return the full draft with every other task unchanged; never start over. If it is just a question, answer it in "reply" and return the draft unchanged. If they mention new hours, session length, daily time, deadline or goal in their message, follow that instead of the intake. This week is a template: when the user applies it, the app repeats it every week until the deadline (6 months if there is no deadline), so make it a steady weekly routine (same days and times each week), not a one-off. Every task must sit fully inside one of the "free slots" in <app_state>; never overlap each other. Use the user's daily time for the goal, split into sessions no longer than their max focus minutes, at their best focus time when possible, with breaks between sessions. "reply" is 1-3 short lines in the reply language: answer their question or say what changed (for a first draft: what it covers and that they can press "Áp dụng vào thời gian biểu" or ask for changes). Nothing is saved until they press it.`,
   behind_schedule: `The user is behind. Using overdue/pending tasks and goal forecasts, adjust only what's needed (no full rebuild): re-slot missed tasks by priority and deadline, shrink or drop low-value items, and say honestly whether the deadline is still realistic.`
 };
 
@@ -106,11 +107,11 @@ const TOOLS = [
   fn('find_free_slots', 'Free time between two dates (inclusive), outside time blocks, tasks and disruptions.',
     { start_date: { type: 'string' }, end_date: { type: 'string' }, min_minutes: { type: 'integer' } },
     ['start_date', 'end_date']),
-  fn('add_tasks', "Add one or more tasks to the user's planner.",
-    { tasks: { type: 'array', items: { type: 'object', properties: TASK_PROPS, required: ['title', 'date', 'category'] } } }, ['tasks']),
+  fn('add_tasks', "Add one or more tasks to the user's planner. Set repeat only for something the user wants regularly: send just the first session and the app creates the rest until repeat_until (leave it out if they gave no end: 6 months).",
+    { tasks: { type: 'array', items: { type: 'object', properties: { ...TASK_PROPS, repeat: opt('string', { enum: [...Series.FREQS, null] }), repeat_until: opt('string') }, required: ['title', 'date', 'category'] } } }, ['tasks']),
   fn('update_task', 'Change only the given fields of a task (status "completed" ticks it off).',
     { id: { type: 'string' }, ...TASK_PROPS, title: opt('string'), date: opt('string'), category: opt('string', { enum: [...CATEGORIES, null] }), status: opt('string', { enum: [...STATUSES, null] }) }, ['id']),
-  fn('delete_task', 'Delete a task from the planner.', { id: { type: 'string' } }, ['id']),
+  fn('delete_task', 'Delete a task from the planner. following = true also deletes the later sessions of a repeating task (only when the user wants to stop it).', { id: { type: 'string' }, following: opt('boolean') }, ['id']),
   fn('create_goal', 'Create a big goal; returns its id.', {
     title: { type: 'string' }, description: opt('string'), deadline: opt('string'),
     estimated_minutes: opt('integer'), priority: opt('string', { enum: [...PRIORITIES, null] })
@@ -277,7 +278,8 @@ async function runTool(db, user, name, argsText, changes, tz, draft = null) {
       return `Draft now has ${draft.tasks.length} tasks (not saved until the user presses Apply): ` + cleaned.map(t => `${t.date} ${t.start_time || ''} ${t.title}`).join('; ');
     }
     const created = [];
-    for (const t of cleaned) {
+    const repeats = [];
+    for (const [i, t] of cleaned.entries()) {
       const id = 'task_' + crypto.randomUUID();
       await db.prepare(`
         INSERT INTO tasks (id, user_id, title, description, category, priority, date, start_time, end_time, status, is_event, reminder_time, recurring, goal_id, duration_minutes, deadline, created_at, updated_at)
@@ -285,9 +287,18 @@ async function runTool(db, user, name, argsText, changes, tz, draft = null) {
       `).run(id, userId, t.title, t.description || '', t.category, t.priority, t.date, t.start_time || null, t.end_time || null,
         t.goal_id || null, t.duration_minutes || null, t.deadline || null, now, now);
       created.push({ id, date: t.date, start_time: t.start_time || null, title: t.title });
+      repeats.push({ id, title: t.title, freq: args.tasks[i].repeat, until: args.tasks[i].repeat_until });
     }
     changes.added += created.length;
-    return `Added ${created.length}: ` + created.map(c => `${c.id} ${c.date} ${c.start_time || ''} ${c.title}`).join('; ');
+    // Lặp lại sau khi mọi việc đầu tiên đã lưu, để các buổi lặp không chiếm chỗ của việc thêm cùng lúc
+    const notes = [];
+    for (const r of repeats.filter(x => Series.FREQS.includes(x.freq))) {
+      const first = await db.prepare('SELECT * FROM tasks WHERE id = ?').get(r.id);
+      const s = await Series.startSeries(db, userId, first, r.freq, { until: r.until, tz, checkBlocks: true });
+      changes.added += s.created;
+      notes.push(`"${r.title}" repeats ${r.freq} until ${s.repeatedUntil}: ${s.created} more sessions${s.skipped ? `, ${s.skipped} skipped (time taken)` : ''}${s.shortened ? ', shortened to limit data' : ''}`);
+    }
+    return (notes.length ? notes.join('; ') + '. ' : '') + `Added ${created.length}: ` + created.map(c => `${c.id} ${c.date} ${c.start_time || ''} ${c.title}`).join('; ');
   }
 
   if (draft && typeof args.id === 'string' && args.id.startsWith('draft_')) {
@@ -341,10 +352,12 @@ async function runTool(db, user, name, argsText, changes, tz, draft = null) {
 
   if (name === 'delete_task') {
     if (typeof args.id !== 'string') return 'Error: id is required.';
-    const result = await db.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').run(args.id, userId);
-    if (!result.changes) return `Error: no task with id ${args.id}.`;
-    changes.deleted += 1;
-    return 'Deleted.';
+    const target = await db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(args.id, userId);
+    if (!target) return `Error: no task with id ${args.id}.`;
+    const later = args.following === true ? await Series.laterInSeries(db, userId, target) : [];
+    const removed = await Series.deleteTasks(db, userId, [target.id, ...later.map(t => t.id)]);
+    changes.deleted += removed.tasks.length;
+    return `Deleted ${removed.tasks.length}.`;
   }
 
   if (name === 'create_goal' || name === 'update_goal') {
@@ -449,7 +462,14 @@ async function buildAppState(db, user, language, tz, { lite = false } = {}) {
   const now = P.localNow(tz);
   const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY date ASC, start_time ASC LIMIT 80')
     .all(user.id, P.addDays(now.date, -2), P.addDays(now.date, 7));
-  const blocks = await db.prepare('SELECT block_type, label, start_time, end_time, days FROM routine_blocks WHERE user_id = ? ORDER BY start_time').all(user.id);
+  // Bỏ các khung giờ riêng của tuần đã qua / chưa tới gần; ghi rõ khung riêng một tuần và các ngày không áp dụng
+  const soon = P.addDays(now.date, 14);
+  const blocks = (await P.activeBlocks(db, user.id, tz))
+    .filter(b => b.end_date >= now.date && (!b.start_date || b.start_date <= soon))
+    .map(b => {
+      const skips = P.parseDates(b.skip_dates).filter(d => d >= now.date && d <= soon);
+      return { ...b, note: `${P.isWeekOnly(b) ? ` (only ${b.start_date}..${b.end_date})` : ''}${skips.length ? ` (not on ${skips.join(', ')})` : ''}` };
+    });
   const disruptions = await db.prepare('SELECT kind, date, start_time, end_time, note FROM disruptions WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY date LIMIT 15')
     .all(user.id, P.addDays(now.date, -1), P.addDays(now.date, 14));
   const goals = await P.goalsWithProgress(db, user.id, tz, { includeDone: false });
@@ -457,7 +477,7 @@ async function buildAppState(db, user, language, tz, { lite = false } = {}) {
   const lines = [
     `today: ${now.date} (${now.weekday}) ${now.time} ${now.timezone}; reply language: ${language}`,
     intakeLine(user),
-    `blocks:\n${blocks.map(b => `${b.block_type}${b.label ? ` "${b.label}"` : ''} ${b.start_time}-${b.end_time} ${daysText(b.days)}`).join('\n') || 'none'}`,
+    `blocks:\n${blocks.map(b => `${b.block_type}${b.label ? ` "${b.label}"` : ''} ${b.start_time}-${b.end_time} ${daysText(b.days)}${b.note}`).join('\n') || 'none'}`,
     `tasks (id|date|time|title|category|priority|status|duration|deadline|goal):\n${tasks.map(taskLine).join('\n') || 'none'}`,
     `goals:\n${goals.map(g => `${g.id} "${g.title}" deadline ${g.deadline || '-'} ${g.priority}; ${g.progress.percent}% (${g.progress.done_minutes}/${g.progress.planned_minutes}m), scheduled ahead ${g.progress.scheduled_minutes_ahead}m, forecast ${g.progress.forecast.projected_date || '-'}${g.progress.forecast.days_vs_deadline != null ? ` (${g.progress.forecast.days_vs_deadline} days vs deadline)` : ''}; feasibility ${g.progress.feasibility.level}`).join('\n') || 'none'}`
   ];
@@ -476,7 +496,7 @@ async function buildAppState(db, user, language, tz, { lite = false } = {}) {
     intakeLine(user),
     `profile: ${user.full_name}${user.personal_goals ? '; goals: ' + String(user.personal_goals).slice(0, 200) : ''}`,
     psych ? `psych: ${Object.entries(psych).filter(([, v]) => v != null && v !== '' && typeof v !== 'object').map(([k, v]) => `${k}=${v}`).join(', ')}` : 'psych: not set',
-    `blocks:\n${blocks.map(b => `${b.block_type}${b.label ? ` "${b.label}"` : ''} ${b.start_time}-${b.end_time} ${daysText(b.days)}`).join('\n') || 'none'}`,
+    `blocks:\n${blocks.map(b => `${b.block_type}${b.label ? ` "${b.label}"` : ''} ${b.start_time}-${b.end_time} ${daysText(b.days)}${b.note}`).join('\n') || 'none'}`,
     `tasks (id|date|time|title|category|priority|status|duration|deadline|goal):\n${tasks.map(taskLine).join('\n') || 'none'}`,
     `goals:\n${goals.map(g => `${g.id} "${g.title}" deadline ${g.deadline || '-'} ${g.priority}; ${g.progress.percent}% (${g.progress.done_minutes}/${g.progress.planned_minutes}m), scheduled ahead ${g.progress.scheduled_minutes_ahead}m, forecast ${g.progress.forecast.projected_date || '-'}${g.progress.forecast.days_vs_deadline != null ? ` (${g.progress.forecast.days_vs_deadline} days vs deadline)` : ''}; feasibility ${g.progress.feasibility.level}`).join('\n') || 'none'}`,
     `disruptions:\n${disruptions.map(x => `${x.date} ${x.start_time ? `${x.start_time}-${x.end_time}` : 'all day'} ${x.kind}${x.note ? ': ' + String(x.note).slice(0, 120) : ''}`).join('\n') || 'none'}`,

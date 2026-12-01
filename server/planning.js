@@ -2,6 +2,7 @@
  * Lõi lập lịch dùng chung cho API và trợ lý AI:
  * - Ngày giờ theo múi giờ người dùng.
  * - Thời gian biểu cố định (routine_blocks): thiết lập một lần, tự lặp theo thứ trong tuần.
+ * - Không đặt thời hạn thì mọi loại lịch (lịch AI, khung giờ cố định, công việc lặp lại) đều có sẵn HORIZON_DAYS ngày.
  * - Tìm khoảng trống (trừ time block, công việc đã xếp, gián đoạn).
  * - Ghi nhận tiến độ (progress_logs), % hoàn thành, cột mốc, dự báo xong sớm/trễ, cảnh báo tính khả thi.
  */
@@ -19,6 +20,8 @@ const DISRUPTION_KINDS = ['incident', 'class_off', 'new_work', 'unavailable'];
 const DISRUPTION_LABELS = {
   incident: 'Sự cố', class_off: 'Nghỉ học', new_work: 'Công việc phát sinh', unavailable: 'Không thể thực hiện'
 };
+// 6 tháng (26 tuần): thời hạn chung khi người dùng để "không thời hạn"
+const HORIZON_DAYS = 26 * 7;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -67,6 +70,14 @@ function parseDays(value) {
   return DAY_KEYS.filter(d => days.includes(d)); // giữ thứ tự cố định
 }
 
+/** Danh sách ngày "YYYY-MM-DD,..." hợp lệ, đã sắp xếp. */
+const parseDates = value => [...new Set(String(value || '').split(',').map(d => d.trim()).filter(isRealDate))].sort();
+
+/** Ngày cuối của khoảng 6 tháng tính từ `from` (gồm cả `from`). */
+const horizonEnd = from => addDays(from, HORIZON_DAYS - 1);
+/** Ngày dừng lặp: theo thời hạn nếu có, nhưng không quá 6 tháng. */
+const repeatEnd = (from, until) => (isRealDate(until) && until < horizonEnd(from) ? until : horizonEnd(from));
+
 function taskMinutes(t) {
   if (t.duration_minutes) return Number(t.duration_minutes);
   if (isTime(t.start_time) && isTime(t.end_time) && t.end_time > t.start_time) return toMin(t.end_time) - toMin(t.start_time);
@@ -74,20 +85,34 @@ function taskMinutes(t) {
 }
 
 // ---------------------------------------------------------------- time block
+/** Khung giờ có bắt đầu vào ngày `date` không (xét thứ, ngày bắt đầu / kết thúc và các ngày bỏ qua). */
+function occursOn(b, date) {
+  return parseDays(b.days).includes(dayKey(date)) && (!b.start_date || date >= b.start_date) && (!b.end_date || date <= b.end_date) &&
+    !(b.skip_dates && parseDates(b.skip_dates).includes(date));
+}
+
+/** Khung giờ chỉ dùng cho riêng một tuần. */
+const isWeekOnly = b => !!(b.start_date && b.end_date && daysBetween(b.start_date, b.end_date) <= 6);
+
+/** Khung giờ của người dùng; không đặt ngày dừng thì áp dụng đến hết 6 tháng tới (luôn tính từ hôm nay). */
+async function activeBlocks(db, userId, tz) {
+  const last = horizonEnd(localNow(tz).date);
+  const rows = await db.prepare('SELECT * FROM routine_blocks WHERE user_id = ? ORDER BY start_time').all(userId);
+  return rows.map(b => ({ ...b, end_date: b.end_date && b.end_date < last ? b.end_date : last }));
+}
+
 /** Các khoảng [start, end) (phút) của time block trong ngày `date`. Block qua đêm (23:00-06:30) được tách đôi. */
 function blocksForDate(blocks, date) {
-  const today = dayKey(date);
-  const yesterday = dayKey(addDays(date, -1));
+  const yesterday = addDays(date, -1);
   const out = [];
   for (const b of blocks) {
-    const days = parseDays(b.days);
     const s = toMin(b.start_time);
     const e = toMin(b.end_time);
     if (e > s) {
-      if (days.includes(today)) out.push({ ...b, start: s, end: e });
+      if (occursOn(b, date)) out.push({ ...b, start: s, end: e });
     } else {
-      if (days.includes(today)) out.push({ ...b, start: s, end: 24 * 60 });
-      if (days.includes(yesterday) && e > 0) out.push({ ...b, start: 0, end: e });
+      if (occursOn(b, date)) out.push({ ...b, start: s, end: 24 * 60 });
+      if (e > 0 && occursOn(b, yesterday)) out.push({ ...b, start: 0, end: e });
     }
   }
   return out.sort((a, b) => a.start - b.start);
@@ -115,7 +140,7 @@ function subtract(ranges, busy) {
  */
 async function findFreeSlots(db, userId, startDate, endDate, { minMinutes = 30, tz, extraTasks = [], fallbackBlocks = [] } = {}) {
   const now = localNow(tz);
-  let blocks = await db.prepare('SELECT * FROM routine_blocks WHERE user_id = ?').all(userId);
+  let blocks = await activeBlocks(db, userId, tz);
   if (!blocks.length) blocks = fallbackBlocks; // chưa có thời gian biểu: dùng giờ ngủ / giờ học từ phiếu thông tin
   const tasks = [
     ...await db.prepare('SELECT date, start_time, end_time FROM tasks WHERE user_id = ? AND date >= ? AND date <= ? AND start_time IS NOT NULL AND end_time IS NOT NULL').all(userId, startDate, endDate),
@@ -123,7 +148,7 @@ async function findFreeSlots(db, userId, startDate, endDate, { minMinutes = 30, 
   ];
   const disruptions = await db.prepare('SELECT * FROM disruptions WHERE user_id = ? AND date >= ? AND date <= ?').all(userId, startDate, endDate);
   const slots = [];
-  for (let d = startDate, guard = 0; d <= endDate && guard < 92; d = addDays(d, 1), guard++) {
+  for (let d = startDate, guard = 0; d <= endDate && guard < HORIZON_DAYS + 7; d = addDays(d, 1), guard++) {
     const dayBlocks = blocksForDate(blocks, d);
     const busy = [
       ...tasks.filter(t => t.date === d && isTime(t.start_time) && isTime(t.end_time)).map(t => ({ start: toMin(t.start_time), end: toMin(t.end_time) })),
@@ -293,8 +318,82 @@ const ROUTINE_TEMPLATES = {
     { block_type: 'exercise', label: 'Tập luyện', start_time: '17:45', end_time: '18:30', days: ['tue', 'thu', 'sat'] },
     { block_type: 'study', label: 'Học / phát triển bản thân', start_time: '20:00', end_time: '21:30', days: ['mon', 'tue', 'wed', 'thu', 'sun'] },
     { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '21:30', end_time: '22:45', days: ALL_DAYS }
+  ],
+  shift: [
+    { block_type: 'school', label: 'Ca đêm', start_time: '22:00', end_time: '06:00', days: WEEKDAYS },
+    { block_type: 'sleep', label: 'Ngủ', start_time: '07:30', end_time: '15:00', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:30', end_time: '07:00', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn trưa', start_time: '15:15', end_time: '15:45', days: ALL_DAYS },
+    { block_type: 'exercise', label: 'Vận động', start_time: '16:30', end_time: '17:15', days: ['mon', 'wed', 'fri', 'sat'] },
+    { block_type: 'meal', label: 'Ăn tối', start_time: '18:30', end_time: '19:15', days: ALL_DAYS },
+    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '19:30', end_time: '20:45', days: ALL_DAYS }
+  ],
+  freelancer: [
+    { block_type: 'sleep', label: 'Ngủ', start_time: '23:30', end_time: '07:00', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn sáng', start_time: '07:30', end_time: '08:00', days: ALL_DAYS },
+    { block_type: 'school', label: 'Làm việc buổi sáng', start_time: '09:00', end_time: '12:00', days: WEEKDAYS },
+    { block_type: 'meal', label: 'Ăn trưa & nghỉ', start_time: '12:00', end_time: '13:30', days: ALL_DAYS },
+    { block_type: 'school', label: 'Làm việc buổi chiều', start_time: '14:00', end_time: '17:00', days: WEEKDAYS },
+    { block_type: 'exercise', label: 'Tập luyện', start_time: '17:30', end_time: '18:15', days: ['mon', 'wed', 'fri'] },
+    { block_type: 'meal', label: 'Ăn tối', start_time: '18:45', end_time: '19:30', days: ALL_DAYS },
+    { block_type: 'study', label: 'Học / phát triển bản thân', start_time: '20:00', end_time: '21:15', days: ['tue', 'thu', 'sun'] },
+    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '21:30', end_time: '22:45', days: ALL_DAYS }
+  ],
+  homemaker: [
+    { block_type: 'sleep', label: 'Ngủ', start_time: '22:30', end_time: '05:45', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:30', end_time: '07:00', days: ALL_DAYS },
+    { block_type: 'school', label: 'Việc nhà buổi sáng', start_time: '08:00', end_time: '10:30', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn trưa & nghỉ', start_time: '11:30', end_time: '13:30', days: ALL_DAYS },
+    { block_type: 'school', label: 'Việc nhà & đón con', start_time: '15:30', end_time: '17:30', days: WEEKDAYS },
+    { block_type: 'exercise', label: 'Vận động', start_time: '17:30', end_time: '18:15', days: ['mon', 'wed', 'fri', 'sun'] },
+    { block_type: 'meal', label: 'Ăn tối', start_time: '18:45', end_time: '19:30', days: ALL_DAYS },
+    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '20:30', end_time: '22:00', days: ALL_DAYS }
+  ],
+  retired: [
+    { block_type: 'sleep', label: 'Ngủ', start_time: '21:30', end_time: '05:00', days: ALL_DAYS },
+    { block_type: 'exercise', label: 'Vận động', start_time: '05:30', end_time: '06:15', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn sáng', start_time: '06:45', end_time: '07:15', days: ALL_DAYS },
+    { block_type: 'leisure', label: 'Giải trí', start_time: '08:30', end_time: '10:00', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn trưa', start_time: '11:15', end_time: '12:00', days: ALL_DAYS },
+    { block_type: 'sleep', label: 'Nghỉ trưa', start_time: '12:30', end_time: '13:30', days: ALL_DAYS },
+    { block_type: 'meal', label: 'Ăn tối', start_time: '18:00', end_time: '18:45', days: ALL_DAYS },
+    { block_type: 'leisure', label: 'Giải trí & gia đình', start_time: '19:00', end_time: '20:45', days: ALL_DAYS }
   ]
 };
+
+/**
+ * Mẫu "Khác": dựng từ giờ người dùng tự điền { wake, sleep, busy_label, busy_start, busy_end, busy_days }.
+ * Giờ bận có thể bỏ trống và có thể qua đêm. Bữa ăn và giải trí chỉ được thêm khi không đè lên giờ ngủ / giờ bận.
+ * Trả về [mẫu, lỗi].
+ */
+function customTemplate(raw) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  if (!isTime(c.wake) || !isTime(c.sleep) || c.wake === c.sleep) return [null, 'Hãy điền giờ thức dậy và giờ đi ngủ (không trùng nhau).'];
+  const out = [{ block_type: 'sleep', label: 'Ngủ', start_time: c.sleep, end_time: c.wake, days: ALL_DAYS }];
+  const asRow = (b, i) => ({ ...b, id: `tpl_${i}`, days: b.days.join(',') });
+  const clash = b => findBlockConflict(out.map(asRow), { ...b, days: b.days.join(',') });
+  if (c.busy_start || c.busy_end) {
+    const days = parseDays(c.busy_days);
+    if (!isTime(c.busy_start) || !isTime(c.busy_end) || c.busy_start === c.busy_end) return [null, 'Hãy điền đủ giờ bận bắt đầu và kết thúc, hoặc để trống cả hai.'];
+    if (!days.length) return [null, 'Chọn ít nhất một ngày trong tuần.'];
+    const busy = { block_type: 'school', label: String(c.busy_label || '').trim().slice(0, 80) || 'Công việc chính', start_time: c.busy_start, end_time: c.busy_end, days };
+    if (clash(busy)) return [null, 'Giờ bận đang trùng với giờ ngủ. Hãy sửa lại một trong hai.'];
+    out.push(busy);
+  }
+  const shift = (hm, m) => toHM((toMin(hm) + m + 1440) % 1440);
+  const extras = [
+    { block_type: 'meal', label: 'Ăn sáng', start_time: shift(c.wake, 30), end_time: shift(c.wake, 60) },
+    { block_type: 'meal', label: 'Ăn trưa', start_time: '11:45', end_time: '12:30' },
+    { block_type: 'meal', label: 'Ăn tối', start_time: '18:45', end_time: '19:30' },
+    { block_type: 'leisure', label: 'Giải trí', start_time: shift(c.sleep, -75), end_time: shift(c.sleep, -15) }
+  ];
+  for (const e of extras) {
+    // Ngày nào trùng giờ bận thì bỏ riêng ngày đó
+    const days = ALL_DAYS.filter(d => !clash({ ...e, days: [d] }));
+    if (days.length) out.push({ ...e, days });
+  }
+  return [out, null];
+}
 
 // ---------------------------------------------------------------- phiếu thông tin lập lịch (hỏi một lần, lưu lại)
 // Lưu trong users.psych_profile dưới khoá "intake":
@@ -367,16 +466,16 @@ const overlaps = (a, b) => a.start < b.end && b.start < a.end;
  * - checkBlocks: khung giờ cố định (trừ "Tự học", nơi được xếp việc học) cũng bị chặn.
  * Trả về null nếu trống, hoặc { kind: 'task' | 'block', title, start, end }.
  */
-async function findConflict(db, userId, { date, start_time, end_time, excludeId = null, extraTasks = [], checkBlocks = false, fallbackBlocks = [] }) {
+async function findConflict(db, userId, { date, start_time, end_time, excludeId = null, excludeIds = [], extraTasks = [], checkBlocks = false, fallbackBlocks = [] }) {
   if (!isRealDate(date) || !isTime(start_time) || !isTime(end_time) || end_time <= start_time) return null;
   const me = { start: toMin(start_time), end: toMin(end_time) };
   const rows = await db.prepare('SELECT id, title, start_time, end_time FROM tasks WHERE user_id = ? AND date = ? AND start_time IS NOT NULL AND end_time IS NOT NULL').all(userId, date);
-  for (const t of [...rows.filter(r => r.id !== excludeId), ...extraTasks.filter(x => x.date === date)]) {
+  for (const t of [...rows.filter(r => r.id !== excludeId && !excludeIds.includes(r.id)), ...extraTasks.filter(x => x.date === date)]) {
     if (!isTime(t.start_time) || !isTime(t.end_time)) continue;
     if (overlaps(me, { start: toMin(t.start_time), end: toMin(t.end_time) })) return { kind: 'task', title: t.title, start: t.start_time, end: t.end_time };
   }
   if (checkBlocks) {
-    let blocks = await db.prepare('SELECT * FROM routine_blocks WHERE user_id = ?').all(userId);
+    let blocks = await activeBlocks(db, userId);
     if (!blocks.length) blocks = fallbackBlocks;
     for (const b of blocksForDate(blocks, date)) {
       if (b.block_type === 'study') continue;
@@ -386,19 +485,24 @@ async function findConflict(db, userId, { date, start_time, end_time, excludeId 
   return null;
 }
 
-// Một tuần mẫu (2024-01-01 là thứ Hai) để so khung giờ lặp theo thứ.
-const REFERENCE_WEEK = ['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05', '2024-01-06', '2024-01-07'];
-
-/** Khung giờ cố định `candidate` có đè lên khung giờ khác không (xét cả khung qua đêm)? Trả về khung bị đè hoặc null. */
-function findBlockConflict(blocks, candidate, excludeId = null) {
+/**
+ * Khung giờ cố định `candidate` có đè lên khung giờ khác không (xét cả khung qua đêm)? Trả về khung bị đè hoặc null.
+ * So theo ngày thật, từ hôm nay đến hết 6 tháng (khung riêng một tuần: đúng tuần đó), nên khung giờ của hai tuần
+ * khác nhau không bị coi là trùng. `date` chỉ có khi trùng với khung riêng của một tuần.
+ */
+function findBlockConflict(blocks, candidate, excludeId = null, tz) {
   const others = blocks.filter(b => b.id !== excludeId);
   const cand = { ...candidate, id: '__candidate__' };
-  for (const date of REFERENCE_WEEK) {
+  const today = localNow(tz).date;
+  const weekOnly = isWeekOnly(cand);
+  const first = weekOnly ? cand.start_date : today;
+  const last = addDays(weekOnly ? cand.end_date : repeatEnd(today, cand.end_date), 1); // +1: phần sau nửa đêm
+  for (let date = first; date <= last; date = addDays(date, 1)) {
     const ranges = blocksForDate([...others, cand], date);
     const mine = ranges.filter(r => r.id === '__candidate__');
     for (const m of mine) {
       const hit = ranges.find(r => r.id !== '__candidate__' && overlaps(m, r));
-      if (hit) return { title: hit.label || BLOCK_LABELS[hit.block_type], start: hit.start_time, end: hit.end_time, day: dayKey(date) };
+      if (hit) return { title: hit.label || BLOCK_LABELS[hit.block_type], start: hit.start_time, end: hit.end_time, day: dayKey(date), date: isWeekOnly(hit) ? date : null };
     }
   }
   return null;
@@ -474,8 +578,8 @@ function conflictMessage(c, lang = 'vi') {
 }
 
 module.exports = {
-  DEFAULT_TZ, DAY_KEYS, BLOCK_TYPES, BLOCK_LABELS, DISRUPTION_KINDS, DISRUPTION_LABELS, ROUTINE_TEMPLATES,
-  validTimezone, localNow, isRealDate, isTime, toMin, toHM, addDays, daysBetween, dayKey, parseDays, taskMinutes,
-  blocksForDate, findFreeSlots, syncTaskProgress, addProgressLog, goalProgress, goalsWithProgress,
+  DEFAULT_TZ, DAY_KEYS, BLOCK_TYPES, BLOCK_LABELS, DISRUPTION_KINDS, DISRUPTION_LABELS, ROUTINE_TEMPLATES, HORIZON_DAYS,
+  validTimezone, localNow, isRealDate, isTime, toMin, toHM, addDays, daysBetween, dayKey, parseDays, parseDates, taskMinutes,
+  horizonEnd, repeatEnd, occursOn, isWeekOnly, activeBlocks, customTemplate, blocksForDate, findFreeSlots, syncTaskProgress, addProgressLog, goalProgress, goalsWithProgress,
   cleanIntake, readIntake, intakeBlocks, findConflict, findBlockConflict, conflictMessage, unrealisticGoal, simpleDraft
 };

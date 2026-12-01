@@ -408,6 +408,7 @@ function bindUserMenu() {
 function navigateToView(viewName) {
   if (!document.getElementById(`view-${viewName}`)) viewName = 'dashboard';
   AppState.activeView = viewName;
+  document.body.dataset.view = viewName;
   const group = groupOf(viewName);
   lastSubView[group] = viewName;
   try { localStorage.setItem('lifecare_subviews', JSON.stringify(lastSubView)); } catch (e) { /* bỏ qua */ }
@@ -935,19 +936,31 @@ function bindPlannerEvents() {
       const goal_id = document.getElementById('taskGoal').value;
       const duration_minutes = document.getElementById('taskDuration').value;
       const deadline = document.getElementById('taskDeadline').value;
+      const repeat_until = recurring === 'none' ? '' : document.getElementById('taskRepeatUntil').value;
 
       if (id) {
-        await apiRequest(`/api/tasks/${id}`, {
+        let scope;
+        if (editingSeries) {
+          scope = await askChoice({
+            title: L('Công việc này lặp lại. Bạn muốn sửa thế nào?', 'This task repeats. What do you want to change?'),
+            options: [
+              { value: 'one', label: L('Chỉ buổi này', 'Only this one'), hint: L('Các buổi khác và cách lặp giữ nguyên.', 'Other sessions and the repeat setting stay the same.') },
+              { value: 'following', label: L('Buổi này và các buổi sau', 'This and later ones'), hint: L('Tạo lại các buổi sau (chưa xong) theo thông tin mới.', 'Recreates later unfinished sessions with the new details.') }
+            ]
+          });
+          if (!scope) return;
+        }
+        const res = await apiRequest(`/api/tasks/${id}`, {
           method: 'PUT',
-          body: JSON.stringify({ title, description, category, priority, date, start_time, end_time, recurring, reminder_time, goal_id, duration_minutes, deadline })
+          body: JSON.stringify({ title, description, category, priority, date, start_time, end_time, recurring, repeat_until, scope, reminder_time, goal_id, duration_minutes, deadline })
         });
-        showToast(AppState.language === 'vi' ? 'Đã cập nhật công việc.' : 'Task updated.');
+        showToast((AppState.language === 'vi' ? 'Đã cập nhật công việc.' : 'Task updated.') + repeatResultText(res.repeat));
       } else {
         const res = await apiRequest('/api/tasks', {
           method: 'POST',
-          body: JSON.stringify({ title, description, category, priority, date, start_time, end_time, recurring, reminder_time, goal_id, duration_minutes, deadline })
+          body: JSON.stringify({ title, description, category, priority, date, start_time, end_time, recurring, repeat_until, reminder_time, goal_id, duration_minutes, deadline })
         });
-        showToast(AppState.language === 'vi' ? 'Đã tạo công việc mới.' : 'Task created.');
+        showToast((AppState.language === 'vi' ? 'Đã tạo công việc mới.' : 'Task created.') + repeatResultText(res.repeat));
         if (res.overlapWarning) {
           alert('⚠️ ' + res.overlapWarning);
         }
@@ -960,6 +973,8 @@ function bindPlannerEvents() {
       showToast(err.message, 'error');
     }
   });
+
+  document.getElementById('taskRecurring').addEventListener('change', syncRepeatUntil);
 
   document.querySelectorAll('.calendar-view-tabs .view-tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -991,6 +1006,20 @@ async function loadPlanner() {
   }
 }
 
+let editingSeries = false; // đang sửa một buổi trong chuỗi lặp
+
+function syncRepeatUntil() {
+  document.getElementById('taskRepeatUntilGroup').hidden = document.getElementById('taskRecurring').value === 'none';
+}
+
+/** Kết quả tạo các buổi lặp lại, nối vào sau thông báo lưu. */
+function repeatResultText(r) {
+  if (!r || !r.repeatedUntil) return '';
+  return L(` Lặp lại đến ${fmtDMY(r.repeatedUntil)} (thêm ${r.created} buổi).`, ` Repeats until ${fmtDMY(r.repeatedUntil)} (${r.created} more sessions).`) +
+    (r.skipped ? L(` Bỏ qua ${r.skipped} buổi trùng giờ.`, ` ${r.skipped} overlapping sessions skipped.`) : '') +
+    (r.shortened ? L(' Đã rút ngắn vì lịch có quá nhiều việc.', ' Shortened because the schedule has too many tasks.') : '');
+}
+
 function openTaskModal(task = null, defaultDate = null, defaultStart = '', defaultEnd = '') {
   const modal = document.getElementById('taskModal');
   const title = document.getElementById('taskModalTitle');
@@ -1007,6 +1036,9 @@ function openTaskModal(task = null, defaultDate = null, defaultStart = '', defau
   document.getElementById('taskDeadline').value = task ? (task.deadline || '') : '';
   document.getElementById('taskRecurring').value = task ? (task.recurring || 'none') : 'none';
   document.getElementById('taskReminderTime').value = task ? (task.reminder_time || '') : '';
+  document.getElementById('taskRepeatUntil').value = task ? (task.repeat_until || '') : '';
+  editingSeries = !!(task && task.series_id);
+  syncRepeatUntil();
 
   title.innerText = task ? (AppState.language === 'vi' ? 'Sửa công việc' : 'Edit task') : t('createTaskEvent');
   modal.classList.add('active');
@@ -1028,17 +1060,30 @@ async function toggleTaskStatus(taskId, completed) {
 }
 
 async function deleteTask(taskId) {
-  if (confirm(AppState.language === 'vi' ? 'Bạn có chắc chắn muốn xóa công việc này?' : 'Delete this task?')) {
-    try {
-      await apiRequest(`/api/tasks/${taskId}`, { method: 'DELETE' });
-      showToast(AppState.language === 'vi' ? 'Đã xóa công việc.' : 'Task removed.');
-      refreshActiveView();
-      refreshReminderTasks();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+  const task = AppState.tasks.find(x => x.id === taskId);
+  let scope = 'one';
+  if (task && task.series_id) {
+    scope = await askChoice({
+      title: L(`Xóa "${task.title}"?`, `Delete "${task.title}"?`),
+      text: L('Công việc này lặp lại.', 'This task repeats.'),
+      options: [
+        { value: 'one', label: L('Chỉ buổi này', 'Only this one') },
+        { value: 'following', label: L('Buổi này và các buổi sau', 'This and later ones'), hint: L('Các buổi đã hoàn thành được giữ lại.', 'Completed sessions are kept.') }
+      ]
+    });
+    if (!scope) return;
+  } else if (!confirm(AppState.language === 'vi' ? 'Bạn có chắc chắn muốn xóa công việc này?' : 'Delete this task?')) return;
+  try {
+    const res = await apiRequest(`/api/tasks/${taskId}?scope=${scope}`, { method: 'DELETE' });
+    showUndo(res.deleted > 1 ? L(`Đã xóa ${res.deleted} buổi.`, `${res.deleted} sessions deleted.`) : L('Đã xóa công việc.', 'Task removed.'), undoTasks(res.undo));
+    refreshActiveView();
+    refreshReminderTasks();
+  } catch (err) {
+    showToast(err.message, 'error');
   }
 }
+
+let showAllRepeats = false; // danh sách việc: hiện cả các buổi lặp lại sau 7 ngày tới
 
 function filterAndRenderTaskList() {
   const container = document.getElementById('allTasksList');
@@ -1047,15 +1092,24 @@ function filterAndRenderTaskList() {
   const prio = document.getElementById('taskPriorityFilter').value;
   const todayStr = todayLocal();
 
-  const filtered = AppState.tasks.filter(tItem => {
+  const matching = AppState.tasks.filter(tItem => {
     const matchSearch = tItem.title.toLowerCase().includes(search) || (tItem.description && tItem.description.toLowerCase().includes(search));
     const matchCat = cat === 'all' || tItem.category === cat;
     const matchPrio = prio === 'all' || tItem.priority === prio;
     return matchSearch && matchCat && matchPrio;
   });
+  // Lịch lặp sẵn 6 tháng có thể tới hàng trăm buổi: danh sách chỉ hiện 7 ngày tới, phần còn lại xem trên lịch hoặc bấm hiện hết
+  const lastShown = addDaysStr(todayStr, 6);
+  const filtered = showAllRepeats ? matching : matching.filter(x => !x.series_id || x.date <= lastShown);
+  const hiddenCount = matching.length - filtered.length;
+  const moreHTML = hiddenCount
+    ? `<div class="task-list-more"><span>${L(`Còn ${hiddenCount} buổi lặp lại sau ngày ${fmtDM(lastShown)}.`, `${hiddenCount} more repeating sessions after ${fmtDM(lastShown)}.`)}</span><button type="button" class="btn btn-secondary btn-sm" id="btnShowAllRepeats">${L('Hiện tất cả', 'Show all')}</button></div>`
+    : '';
+  const bindMore = () => document.getElementById('btnShowAllRepeats')?.addEventListener('click', () => { showAllRepeats = true; filterAndRenderTaskList(); });
 
   if (filtered.length === 0) {
-    container.innerHTML = `<p style="color: var(--text-muted); text-align: center; padding: 24px 0;">${t('noMatchingTasks')}</p>`;
+    container.innerHTML = `<p style="color: var(--text-muted); text-align: center; padding: 24px 0;">${t('noMatchingTasks')}</p>${moreHTML}`;
+    bindMore();
     return;
   }
 
@@ -1094,7 +1148,8 @@ function filterAndRenderTaskList() {
         </div>
       </div>
     `;
-  }).join('');
+  }).join('') + moreHTML;
+  bindMore();
 }
 
 // ==========================================

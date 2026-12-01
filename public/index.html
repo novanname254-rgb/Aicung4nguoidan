@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261201a" />
+  <link rel="stylesheet" href="/css/style.css?v=20261201b" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -421,48 +421,66 @@
             <div class="section-head">
               <div>
                 <h3 class="card-title" style="margin-bottom: 4px;">Thời gian biểu cố định</h3>
-                <p class="muted-text">Chia ngày thành các khung giờ: ngủ nghỉ, ăn uống, đi học, học thêm, giải trí, tập luyện, tự học. Chỉ cần thiết lập một lần, lịch tự lặp lại cho các tuần sau. Thời gian còn trống được AI phân bổ theo mục tiêu và thói quen của bạn. <span id="routineTzLabel"></span></p>
+                <p class="muted-text">Chia ngày thành các khung giờ: ngủ nghỉ, ăn uống, đi học, học thêm, giải trí, tập luyện, tự học. Chỉ cần thiết lập một lần, lịch tự lặp lại mỗi tuần và luôn có sẵn cho 6 tháng tới. Thời gian còn trống được AI phân bổ theo mục tiêu và thói quen của bạn. <span id="routineTzLabel"></span></p>
               </div>
               <div class="btn-row">
                 <button type="button" class="btn btn-create" data-open-create>+ Tạo lịch trình với AI</button>
-                <button class="btn btn-secondary" id="btnAddBlock">+ Thêm khung giờ</button>
-                <button class="btn btn-accent" id="btnAiAllocate">✨ AI phân bổ giờ trống</button>
               </div>
             </div>
 
-            <div class="template-box">
-              <div>
+            <details class="quick-setup" id="quickSetup">
+              <summary>
                 <strong>Thiết lập nhanh một lần</strong>
-                <div class="muted-text">Chọn một mẫu rồi chỉnh lại cho hợp với bạn.</div>
+                <span class="muted-text">Chọn một mẫu rồi chỉnh lại cho hợp với bạn.</span>
+              </summary>
+              <div class="template-box">
+                <div class="template-controls">
+                  <select id="routineTemplateSelect" class="form-control" aria-label="Bạn là ai?">
+                    <option value="student">Học sinh (THCS/THPT)</option>
+                    <option value="university">Sinh viên</option>
+                    <option value="worker">Người đi làm</option>
+                    <option value="freelancer">Làm việc tự do</option>
+                    <option value="shift">Làm ca đêm</option>
+                    <option value="homemaker">Nội trợ / chăm con</option>
+                    <option value="retired">Người nghỉ hưu</option>
+                    <option value="other">Khác (tự điền giờ)</option>
+                  </select>
+                  <div class="day-picker" id="templateDayPicker"></div>
+                  <label class="inline-check"><input type="checkbox" id="routineTemplateReplace" checked /> Thay thời gian biểu hiện tại</label>
+                  <button type="button" class="btn btn-secondary btn-apply" id="btnApplyTemplate">Áp dụng mẫu</button>
+                </div>
+                <div class="custom-setup" id="customSetup" hidden>
+                  <div class="form-group"><label for="customWake">Thức dậy</label><input type="time" id="customWake" class="form-control" value="06:30" /></div>
+                  <div class="form-group"><label for="customSleep">Đi ngủ</label><input type="time" id="customSleep" class="form-control" value="22:30" /></div>
+                  <div class="form-group"><label for="customBusyLabel">Công việc chính</label><input type="text" id="customBusyLabel" class="form-control" maxlength="80" placeholder="VD: Bán hàng" /></div>
+                  <div class="form-group"><label for="customBusyStart">Bận từ</label><input type="time" id="customBusyStart" class="form-control" /></div>
+                  <div class="form-group"><label for="customBusyEnd">Bận đến</label><input type="time" id="customBusyEnd" class="form-control" /></div>
+                  <div class="form-group"><label>Các ngày bận</label><div class="day-picker" id="customBusyDays"></div></div>
+                  <p class="template-hint">Giờ bận có thể để trống. Bữa ăn và giải trí được xếp vào chỗ còn trống.</p>
+                </div>
+                <p class="template-hint">Chọn mẫu và các ngày, rồi bấm <strong>Áp dụng mẫu</strong> để đưa vào thời gian biểu. Bạn sửa lại từng khung giờ sau.</p>
               </div>
-              <div class="template-controls">
-                <select id="routineTemplateSelect" class="form-control">
-                  <option value="student">Học sinh (THCS/THPT)</option>
-                  <option value="university">Sinh viên</option>
-                  <option value="worker">Người đi làm</option>
-                </select>
-                <div class="day-picker" id="templateDayPicker"></div>
-                <label class="inline-check"><input type="checkbox" id="routineTemplateReplace" checked /> Thay thời gian biểu hiện tại</label>
-                <button type="button" class="btn btn-primary btn-apply" id="btnApplyTemplate">Áp dụng mẫu</button>
-              </div>
-              <p class="template-hint">Chọn mẫu và các ngày, rồi bấm <strong>Áp dụng mẫu</strong> để đưa vào thời gian biểu. Bạn sửa lại từng khung giờ sau.</p>
-            </div>
+            </details>
           </div>
 
           <div class="card" style="margin-bottom: 20px;">
             <div class="section-head">
-              <div class="title-with-action">
-                <h3 class="card-title" style="margin-bottom: 0;">Tuần này theo khung giờ</h3>
-                <button type="button" class="btn btn-danger-soft btn-sm" id="btnDeletePlans">🗑️ Xóa kế hoạch</button>
-              </div>
+              <h3 class="card-title" style="margin-bottom: 0;">Lịch tuần</h3>
               <div class="btn-row">
-                <button class="btn-icon" id="routinePrevWeek" title="Tuần trước">‹</button>
+                <button class="btn-icon" id="routinePrevWeek" title="Tuần trước" aria-label="Tuần trước">‹</button>
                 <span class="cal-period-label" id="routineWeekLabel"></span>
-                <button class="btn-icon" id="routineNextWeek" title="Tuần sau">›</button>
+                <button class="btn-icon" id="routineNextWeek" title="Tuần sau" aria-label="Tuần sau">›</button>
               </div>
             </div>
+            <p class="routine-scope" id="routineScope"></p>
+            <div class="balance-bar" id="balanceBar" hidden></div>
+            <div class="routine-toolbar">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAddBlock">+ Thêm khung giờ</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAiAllocate">✨ AI phân bổ giờ trống</button>
+              <button type="button" class="btn btn-danger-soft btn-sm" id="btnDeletePlans">🗑️ Xóa kế hoạch</button>
+            </div>
             <div class="block-legend" id="blockLegend"></div>
-            <p class="muted-text rw-drag-hint">Kéo thả công việc hoặc khung giờ sang ngày, giờ khác để sắp xếp lại; kéo mép trên/dưới để đổi giờ bắt đầu/kết thúc. Kéo một nhãn ở trên xuống lưới để thêm mới. Bấm vào khung giờ để sửa.</p>
+            <p class="muted-text rw-drag-hint">Kéo thả công việc hoặc khung giờ sang ngày, giờ khác để sắp xếp lại; kéo mép trên/dưới để đổi giờ bắt đầu/kết thúc. Kéo một nhãn ở trên xuống lưới để thêm mới. Bấm vào khung giờ để sửa. Làm nhầm thì bấm Hoàn tác hoặc Ctrl+Z trong 5 giây.</p>
             <div id="routineWeekGrid" class="routine-week"></div>
           </div>
 
@@ -1175,6 +1193,11 @@
               <option value="monthly" data-i18n="recurringMonthly">Hằng tháng</option>
             </select>
           </div>
+          <div class="form-group" id="taskRepeatUntilGroup" hidden>
+            <label for="taskRepeatUntil">Lặp đến ngày</label>
+            <input type="date" id="taskRepeatUntil" class="form-control" aria-describedby="taskRepeatHint" />
+            <small class="muted-text" id="taskRepeatHint">Để trống: lặp đến hạn chót. Không có hạn thì lặp 6 tháng.</small>
+          </div>
           <div class="form-group">
             <label data-i18n="reminderTime">Giờ nhắc nhở</label>
             <input type="time" id="taskReminderTime" class="form-control" />
@@ -1432,6 +1455,17 @@
           <label>Áp dụng cho các ngày</label>
           <div class="day-picker" id="blockDayPicker"></div>
         </div>
+        <fieldset class="scope-set" id="blockScopeSet">
+          <legend>Phạm vi áp dụng</legend>
+          <label class="scope-option"><input type="radio" name="blockScope" value="all" checked /> <span><strong>Áp dụng cho mọi tuần</strong></span></label>
+          <label class="scope-option"><input type="radio" name="blockScope" value="week" /> <span><strong>Chỉ áp dụng tuần này</strong> <small id="blockScopeWeek"></small></span></label>
+        </fieldset>
+        <div class="form-group" id="blockUntilGroup">
+          <label for="blockUntil">Lặp đến ngày</label>
+          <input type="date" id="blockUntil" class="form-control" aria-describedby="blockUntilHint" />
+          <small class="muted-text" id="blockUntilHint">Để trống nếu không có thời hạn: lịch luôn có sẵn 6 tháng tới.</small>
+        </div>
+        <p class="muted-text" id="blockWeekOnlyNote" hidden></p>
         <div class="block-form-actions">
           <button type="button" class="btn btn-danger-soft" id="btnDeleteBlock" hidden>🗑️ Xóa khung giờ</button>
           <button type="submit" class="btn btn-primary">Lưu khung giờ</button>
@@ -1502,20 +1536,27 @@
     </div>
   </div>
 
+  <!-- Hoàn tác: hiện 5 giây sau khi kéo thả / sửa / xoá lịch -->
+  <div class="undo-bar" id="undoBar" role="status" aria-live="polite" hidden>
+    <span id="undoText"></span>
+    <button type="button" id="btnUndo">Hoàn tác</button>
+    <i class="undo-progress" aria-hidden="true"></i>
+  </div>
+
   <!-- TOAST NOTIFICATION CONTAINER -->
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261201a"></script>
-  <script src="/js/i18n-auto.js?v=20261201a"></script>
-  <script src="/js/app.js?v=20261201a"></script>
-  <script src="/js/planning-ui.js?v=20261201a"></script>
-  <script src="/js/chat-forms.js?v=20261201a"></script>
-  <script src="/js/create-studio.js?v=20261201a"></script>
-  <script src="/js/ai-sessions.js?v=20261201a"></script>
-  <script src="/js/ai-bubble.js?v=20261201a"></script>
-  <script src="/js/onboarding.js?v=20261201a"></script>
-  <script src="/js/push-ui.js?v=20261201a"></script>
-  <script src="/js/tour.js?v=20261201a"></script>
+  <script src="/js/i18n.js?v=20261201b"></script>
+  <script src="/js/i18n-auto.js?v=20261201b"></script>
+  <script src="/js/app.js?v=20261201b"></script>
+  <script src="/js/planning-ui.js?v=20261201b"></script>
+  <script src="/js/chat-forms.js?v=20261201b"></script>
+  <script src="/js/create-studio.js?v=20261201b"></script>
+  <script src="/js/ai-sessions.js?v=20261201b"></script>
+  <script src="/js/ai-bubble.js?v=20261201b"></script>
+  <script src="/js/onboarding.js?v=20261201b"></script>
+  <script src="/js/push-ui.js?v=20261201b"></script>
+  <script src="/js/tour.js?v=20261201b"></script>
 </body>
 </html>
