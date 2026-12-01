@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261201g" />
+  <link rel="stylesheet" href="/css/style.css?v=20261202a" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -40,8 +40,10 @@
       <form id="loginForm">
         <div class="auth-choice-note">
           🔐 <strong>Đăng nhập / Đăng ký</strong>: dữ liệu được lưu và mã hoá.<br/>
-          👤 <strong>Tài khoản khách</strong>: dùng thử ngay, <strong>không lưu dữ liệu</strong>.
+          👤 <strong>Tài khoản khách</strong>: dùng thử ngay, <strong>chỉ lưu tạm 7 ngày</strong>, riêng cho từng thiết bị.<br/>
+          💡 Nên đăng ký hoặc đăng nhập để dữ liệu được lưu lâu dài.
         </div>
+        <p class="guest-login-warn" id="guestLoginWarn" hidden>⚠️ Đăng nhập vào tài khoản có sẵn sẽ xoá dữ liệu khách hiện tại. Muốn giữ dữ liệu này, hãy đăng ký tài khoản mới.</p>
         <div class="form-group">
           <label data-i18n="email">Địa chỉ Email</label>
           <input type="email" id="loginEmail" class="form-control" placeholder="ban@email.com" />
@@ -57,9 +59,11 @@
           <a href="#" id="showForgotLink" style="color: var(--primary); text-decoration: none; font-weight: 600;" data-i18n="forgotPassword">Quên mật khẩu?</a>
         </div>
         <button type="submit" class="btn btn-primary" style="width: 100%;" data-i18n="signInBtn">Đăng Nhập</button>
+        <div id="guestStart">
         <div class="auth-divider"><span>hoặc</span></div>
-        <button type="button" id="skipAuthBtn" class="btn btn-secondary" style="width: 100%;">👤 Dùng tài khoản khách (không lưu dữ liệu)</button>
+        <button type="button" id="skipAuthBtn" class="btn btn-secondary" style="width: 100%;">👤 Dùng tài khoản khách (lưu tạm 7 ngày)</button>
         <label class="inline-check" style="margin-top: 8px; font-size: 0.8rem;"><input type="checkbox" id="guestSampleData" checked /> Có sẵn dữ liệu mẫu để xem thử</label>
+        </div>
         <p style="text-align: center; margin-top: 16px; font-size: 0.85rem; color: var(--text-muted);">
           <span data-i18n="createOneFree">Chưa có tài khoản?</span> <a href="#" id="showRegisterLink" style="color: var(--primary); font-weight: 700; text-decoration: none;" data-i18n="createAccountBtn">Đăng ký ngay</a>
         </p>
@@ -216,7 +220,8 @@
               <span aria-hidden="true">👤</span><span class="guest-badge-label">Khách</span>
             </button>
             <div class="guest-tip" id="guestTip" hidden>
-              <p><strong>Tài khoản khách</strong>: dữ liệu không được lưu, mất sau 24 giờ.</p>
+              <p><strong id="guestTipTitle"></strong></p>
+              <p id="guestTipText"></p>
               <button type="button" class="btn btn-primary small" id="guestRegisterBtn">Tạo tài khoản</button>
             </div>
           </div>
@@ -288,6 +293,16 @@
             <div class="today-actions">
               <button class="btn btn-secondary" id="btnDashNewTask"><span data-i18n="newTaskBtn">Thêm công việc</span></button>
               <button class="btn btn-secondary" id="btnDashDisruption"><span data-i18n="disruptionBtn">Báo gián đoạn</span></button>
+            </div>
+          </div>
+
+          <!-- Khách: một dòng khuyên đăng ký, chỉ ở trang Hôm nay, tắt được -->
+          <div class="guest-notice" id="guestNotice" role="note" hidden>
+            <p id="guestNoticeText"></p>
+            <div class="guest-notice-actions">
+              <button type="button" class="btn btn-primary small" id="guestNoticeRegister">Đăng ký</button>
+              <button type="button" class="btn btn-ghost small" id="guestNoticeLogin">Đăng nhập</button>
+              <button type="button" class="guest-notice-close" id="guestNoticeClose" aria-label="Ẩn lời khuyên">✕</button>
             </div>
           </div>
 
@@ -1520,18 +1535,18 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261201f"></script>
-  <script src="/js/i18n-auto.js?v=20261201f"></script>
-  <script src="/js/mood-ui.js?v=20261201f"></script>
-  <script src="/js/wellbeing.js?v=20261201f"></script>
-  <script src="/js/app.js?v=20261201f"></script>
-  <script src="/js/planning-ui.js?v=20261201f"></script>
-  <script src="/js/chat-forms.js?v=20261201f"></script>
-  <script src="/js/create-studio.js?v=20261201f"></script>
-  <script src="/js/ai-sessions.js?v=20261201f"></script>
-  <script src="/js/ai-bubble.js?v=20261201f"></script>
-  <script src="/js/onboarding.js?v=20261201f"></script>
-  <script src="/js/push-ui.js?v=20261201f"></script>
-  <script src="/js/tour.js?v=20261201f"></script>
+  <script src="/js/i18n.js?v=20261202a"></script>
+  <script src="/js/i18n-auto.js?v=20261202a"></script>
+  <script src="/js/mood-ui.js?v=20261202a"></script>
+  <script src="/js/wellbeing.js?v=20261202a"></script>
+  <script src="/js/app.js?v=20261202a"></script>
+  <script src="/js/planning-ui.js?v=20261202a"></script>
+  <script src="/js/chat-forms.js?v=20261202a"></script>
+  <script src="/js/create-studio.js?v=20261202a"></script>
+  <script src="/js/ai-sessions.js?v=20261202a"></script>
+  <script src="/js/ai-bubble.js?v=20261202a"></script>
+  <script src="/js/onboarding.js?v=20261202a"></script>
+  <script src="/js/push-ui.js?v=20261202a"></script>
+  <script src="/js/tour.js?v=20261202a"></script>
 </body>
 </html>

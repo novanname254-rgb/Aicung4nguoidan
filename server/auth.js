@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { getDb, hashPassword, verifyPassword } = require('./db');
+const { getDb, hashPassword, verifyPassword, GUEST_TTL_MS } = require('./db');
 const P = require('./planning');
 
 // Default active user information for guest / no-login mode
@@ -307,13 +307,17 @@ async function seedInitialDemoData(userId, lang = 'vi') {
 }
 
 // ------------------------------------------------------------------
-// Tài khoản khách: dùng thử ngay, KHÔNG lưu dữ liệu.
-// Mã người dùng bắt đầu bằng "guest_"; db.js không bao giờ ghi các dòng này ra Google Sheet / JSON.
-// Dữ liệu khách chỉ nằm trong bộ nhớ server và mất khi khách đăng xuất, sau 24 giờ, hoặc khi server khởi động lại.
+// Tài khoản khách: dùng thử ngay, dữ liệu chỉ lưu TẠM tối đa 7 ngày kể từ lúc tạo (dùng thêm không được cộng giờ).
+// Mỗi lần bấm "Dùng tài khoản khách" tạo một mã ngẫu nhiên riêng, bắt đầu bằng "guest_", và chỉ trình duyệt đó
+// giữ mã đăng nhập: mỗi thiết bị là một khách khác nhau, không thấy dữ liệu của nhau.
+// Postgres / Google Sheet: lưu tạm, mã hoá, tách khỏi dữ liệu chính (xem db.js). File JSON (chạy trên máy):
+// chỉ nằm trong bộ nhớ nên còn mất khi server khởi động lại. Đăng xuất thì xoá ngay.
 // ------------------------------------------------------------------
 const GUEST_PREFIX = 'guest_';
-const GUEST_TTL_MS = 24 * 60 * 60 * 1000;
 const isGuestId = id => typeof id === 'string' && id.startsWith(GUEST_PREFIX);
+
+/** Thời điểm (ms) tài khoản khách hết hạn; null nếu không phải khách. */
+const guestExpiresAt = user => (user && isGuestId(user.id) ? (Date.parse(user.created_at) || 0) + GUEST_TTL_MS : null);
 
 async function cleanupOldGuests() {
   const db = getDb();
@@ -372,6 +376,11 @@ async function getUserFromSession(token) {
       SELECT id, email, full_name, avatar, dob, gender, personal_goals, psych_profile, created_at, updated_at
       FROM users WHERE id = ?
     `).get(session.user_id);
+    // Khách quá hạn: chặn và xoá ngay, dù nơi lưu dữ liệu chưa kịp dọn
+    if (user && isGuestId(user.id) && Date.now() >= guestExpiresAt(user)) {
+      await db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+      return null;
+    }
     return user || null;
   } catch (err) {
     console.warn('[LifeCare Auth] getUserFromSession error:', err.message);
@@ -391,6 +400,7 @@ module.exports = {
   ensureDemoUser,
   createGuestUser,
   isGuestId,
+  guestExpiresAt,
   GUEST_PREFIX,
   getDefaultUser,
   createSession,
