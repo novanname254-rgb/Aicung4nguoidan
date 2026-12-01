@@ -8,6 +8,7 @@ const { getDb, initDatabase, hashPassword, verifyPassword } = require('./server/
 const P = require('./server/planning');
 const Series = require('./server/series');
 const Routine = require('./server/routine');
+const Remind = require('./server/reminders');
 const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSession, deleteSession } = require('./server/auth');
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
 const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require('./server/llm-assistant');
@@ -149,7 +150,10 @@ async function handleRequest(req, res) {
     return sendJSON(res, 503, { success: false, message: 'Không kết nối được nơi lưu dữ liệu: ' + err.message });
   }
   try {
-    await getDb().syncFromStore({ force: req.method !== 'GET' });
+    await getDb().syncFromStore({
+      // Hẹn giờ nhắc việc cần dữ liệu mới nhất (việc vừa xong, lần nhắc trước do instance khác gửi)
+      force: req.method !== 'GET' || req.url.startsWith('/api/push/tick')
+    });
   } catch (err) {
     // Sheet tạm bận (VD vượt hạn mức đọc): vẫn phục vụ bằng dữ liệu đang có trong bộ nhớ.
     console.warn('[LifeCare Server] Sync skipped:', err.message);
@@ -533,7 +537,7 @@ async function routeRequest(req, res) {
             await db.prepare('INSERT INTO user_settings (id, user_id, updated_at) VALUES (?, ?, ?)').run('set_' + crypto.randomUUID(), user.id, new Date().toISOString());
             settings = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(user.id);
           }
-          return sendJSON(res, 200, { success: true, settings });
+          return sendJSON(res, 200, { success: true, settings, plan: Remind.clientPlan(settings) });
         }
 
         if (method === 'PUT') {
@@ -553,6 +557,8 @@ async function routeRequest(req, res) {
                 notification_frequency = COALESCE(?, notification_frequency),
                 remind_repeat_minutes = COALESCE(?, remind_repeat_minutes),
                 remind_overdue = COALESCE(?, remind_overdue),
+                remind_cheer = COALESCE(?, remind_cheer),
+                remind_off = COALESCE(?, remind_off),
                 updated_at = ?
             WHERE user_id = ?
           `).run(
@@ -565,13 +571,31 @@ async function routeRequest(req, res) {
             body.notification_frequency,
             [5, 10, 15, 20, 30, 45, 60].includes(Number(body.remind_repeat_minutes)) ? Number(body.remind_repeat_minutes) : null,
             body.remind_overdue !== undefined ? (body.remind_overdue ? 1 : 0) : null,
+            body.remind_cheer !== undefined ? (body.remind_cheer ? 1 : 0) : null,
+            Array.isArray(body.remind_off) ? JSON.stringify(body.remind_off.filter(x => typeof x === 'string' && x.length <= 120).slice(-100)) : null,
             now,
             user.id
           );
 
           const settings = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(user.id);
-          return sendJSON(res, 200, { success: true, message: 'Settings saved successfully.', settings });
+          return sendJSON(res, 200, { success: true, message: 'Settings saved successfully.', settings, plan: Remind.clientPlan(settings) });
         }
+      }
+
+      // GET /api/reminders/message?kind=water|cheer&slot=HH:MM – nội dung lời nhắc khi đang mở app
+      if (pathname === '/api/reminders/message' && method === 'GET') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const now = P.localNow(tz);
+        const gentle = await Remind.isHardDay(db, user.id, now.date);
+        const isEn = parsedUrl.query.language === 'en';
+        if (parsedUrl.query.kind === 'water') {
+          const ml = await Remind.waterToday(db, user.id, now.date);
+          return sendJSON(res, 200, { success: true, ...Remind.waterMessage({ userId: user.id, date: now.date, nowMin: P.toMin(now.time), ml, gentle })(isEn) });
+        }
+        const slot = parsedUrl.query.slot;
+        if (parsedUrl.query.kind !== 'cheer' || !Remind.PLANS.frequent.cheer_times.includes(slot)) return sendJSON(res, 400, { success: false, message: 'Not found.' });
+        return sendJSON(res, 200, { success: true, ...Remind.cheerMessage({ userId: user.id, date: now.date, slot, gentle })(isEn) });
       }
 
       // ----------------------------------------
@@ -596,6 +620,7 @@ async function routeRequest(req, res) {
 
         // Latest emotional status & past 7 days mood
         const latestMood = await db.prepare('SELECT * FROM mood_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 1').get(user.id);
+        const todayMood = await db.prepare('SELECT * FROM mood_checkins WHERE user_id = ? AND checkin_date = ?').get(user.id, todayStr);
         const pastWeekMoods = await db.prepare('SELECT mood, emoji, checkin_date, stress_level FROM mood_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 7').all(user.id);
 
         // Health reminders count
@@ -621,6 +646,7 @@ async function routeRequest(req, res) {
             },
             emotionalStatus: {
               latestMood: latestMood || null,
+              todayMood: todayMood || null,
               weeklyOverview: pastWeekMoods.reverse()
             },
             unreadNotifs

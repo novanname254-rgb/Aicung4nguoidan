@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261201c" />
+  <link rel="stylesheet" href="/css/style.css?v=20261201d" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -310,6 +310,11 @@
                   <button class="btn btn-ghost" id="btnGoToPlanner" data-i18n="fullCalendar">Mở lịch</button>
                 </header>
                 <div class="progress" aria-hidden="true"><i id="dashProgressBar"></i></div>
+                <div class="task-tabs" id="dashTaskTabs" role="group" aria-label="Lọc việc hôm nay" hidden>
+                  <button type="button" data-task-filter="all" aria-pressed="true"><span>Tất cả</span> <b>0</b></button>
+                  <button type="button" data-task-filter="todo" aria-pressed="false"><span>Chưa xong</span> <b>0</b></button>
+                  <button type="button" data-task-filter="done" aria-pressed="false"><span>Đã xong</span> <b>0</b></button>
+                </div>
                 <div id="dashTodayTasksList"></div>
               </section>
               <div id="dashGoalAlerts"></div>
@@ -323,7 +328,10 @@
                   <div class="bm-ring" id="wellbeingRing" style="--score: 0">
                     <span id="wellbeingCircleScore">--</span>
                   </div>
-                  <p id="wellbeingStatusText">Đang tính…</p>
+                  <div>
+                    <p id="wellbeingStatusText">Đang tính…</p>
+                    <p class="bm-reason" id="wellbeingReason" hidden></p>
+                  </div>
                 </div>
                 <dl class="bm-stats">
                   <div class="bm-row body"><dt data-i18n="bmSleep">Giấc ngủ</dt><dd id="dashSleepDuration">--</dd><span class="bm-bar"><i id="bmSleepBar"></i></span></div>
@@ -331,6 +339,10 @@
                   <div class="bm-row mind"><dt data-i18n="bmStress">Căng thẳng</dt><dd id="bmStress">--</dd><span class="bm-bar"><i id="bmStressBar"></i></span></div>
                   <div class="bm-row mind"><dt data-i18n="bmMood">Tâm trạng</dt><dd id="dashMoodValue">--</dd></div>
                 </dl>
+                <details class="bm-how" id="wellbeingHow" hidden>
+                  <summary>Cách tính điểm</summary>
+                  <div id="wellbeingHowBody"></div>
+                </details>
                 <div class="bm-actions">
                   <button class="btn btn-primary" id="btnDashUpdateCheckin">Cập nhật trạng thái</button>
                   <button class="link-btn" id="btnDashHealthDetail">Xem chi tiết sức khoẻ</button>
@@ -948,6 +960,9 @@
                       <input type="checkbox" id="setRemindWater" checked /> <span data-i18n="remindWaterCheck">Nhắc nhở uống nước đều đặn</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.9rem;">
+                      <input type="checkbox" id="setRemindCheer" checked /> <span>Gửi lời chúc, câu đùa và động lực trong ngày</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.9rem;">
                       <input type="checkbox" id="setRemindBreak" checked /> <span data-i18n="remindBreakCheck">Nhắc nghỉ mắt và duỗi cơ vận động</span>
                     </label>
                     <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.9rem;">
@@ -967,6 +982,7 @@
                       <select id="setRemindRepeat" class="form-control">
                         <option value="5">5 phút</option><option value="10">10 phút</option><option value="15" selected>15 phút</option><option value="20">20 phút</option><option value="30">30 phút</option><option value="45">45 phút</option><option value="60">60 phút</option>
                       </select>
+                      <small class="muted-text">Nhắc đều đến khi bạn đánh dấu xong hoặc hết giờ của việc. Hết giờ mà chưa xong, app hỏi thăm thêm tối đa 3 lần.</small>
                     </div>
                     <div class="form-group" style="justify-content: flex-end;">
                       <label class="inline-check"><input type="checkbox" id="setRemindOverdue" checked /> Cảnh báo khi mục tiêu có nguy cơ không kịp</label>
@@ -998,6 +1014,7 @@
                       <input type="time" id="setQuietEnd" class="form-control" value="07:00" />
                     </div>
                   </div>
+                  <p class="muted-text quiet-hint">🌙 Trong giờ yên tĩnh, mọi lời nhắc tự động đều tắt, kể cả khi đã đóng app.</p>
 
                   <div class="form-group">
                     <label data-i18n="notificationFreq">Tần suất thông báo</label>
@@ -1006,6 +1023,7 @@
                       <option value="normal" selected data-i18n="freqNormal">Vừa phải (Theo nhịp sinh học)</option>
                       <option value="frequent" data-i18n="freqFrequent">Thường xuyên</option>
                     </select>
+                    <small class="muted-text">Tối thiểu: nước 3 giờ/lần, không gửi lời chúc. Vừa phải: nước 90 phút/lần, 3 lời chúc/ngày. Thường xuyên: nước 1 giờ/lần, 5 lời chúc/ngày.</small>
                   </div>
 
                   <div class="form-group">
@@ -1498,17 +1516,18 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261201c"></script>
-  <script src="/js/i18n-auto.js?v=20261201c"></script>
-  <script src="/js/mood-ui.js?v=20261201c"></script>
-  <script src="/js/app.js?v=20261201c"></script>
-  <script src="/js/planning-ui.js?v=20261201c"></script>
-  <script src="/js/chat-forms.js?v=20261201c"></script>
-  <script src="/js/create-studio.js?v=20261201c"></script>
-  <script src="/js/ai-sessions.js?v=20261201c"></script>
-  <script src="/js/ai-bubble.js?v=20261201c"></script>
-  <script src="/js/onboarding.js?v=20261201c"></script>
-  <script src="/js/push-ui.js?v=20261201c"></script>
-  <script src="/js/tour.js?v=20261201c"></script>
+  <script src="/js/i18n.js?v=20261201d"></script>
+  <script src="/js/i18n-auto.js?v=20261201d"></script>
+  <script src="/js/mood-ui.js?v=20261201d"></script>
+  <script src="/js/wellbeing.js?v=20261201d"></script>
+  <script src="/js/app.js?v=20261201d"></script>
+  <script src="/js/planning-ui.js?v=20261201d"></script>
+  <script src="/js/chat-forms.js?v=20261201d"></script>
+  <script src="/js/create-studio.js?v=20261201d"></script>
+  <script src="/js/ai-sessions.js?v=20261201d"></script>
+  <script src="/js/ai-bubble.js?v=20261201d"></script>
+  <script src="/js/onboarding.js?v=20261201d"></script>
+  <script src="/js/push-ui.js?v=20261201d"></script>
+  <script src="/js/tour.js?v=20261201d"></script>
 </body>
 </html>

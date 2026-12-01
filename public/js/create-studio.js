@@ -952,12 +952,12 @@ function renderTipBox(formId, info, timeText) {
 
 // ================================================================ NHẮC UỐNG NƯỚC
 // Bật/tắt ở Cài đặt ("Nhắc uống nước"). Trong giờ thức (theo giờ dậy/ngủ đã lưu, mặc định 7:00–22:00),
-// khoảng mỗi 90 phút nhắc một cốc 250 ml, mục tiêu 2.000 ml mỗi ngày. Bấm "Đã uống" để cộng vào
+// nhắc một cốc 250 ml theo "Tần suất thông báo" (mặc định 90 phút, xem PLANS trong server/reminders.js), mục tiêu 2.000 ml mỗi ngày. Bấm "Đã uống" để cộng vào
 // lượng nước hôm nay ở mục Sức khoẻ thể chất. Không nhắc trong giờ yên tĩnh.
 const Water = {
   GLASS_ML: 250,
   GOAL_ML: 2000,
-  EVERY_MIN: 90,
+  everyMin: () => (AppState.reminderPlan && AppState.reminderPlan.water_minutes) || 90,
   timer: null,
   state() {
     let st = null;
@@ -983,15 +983,14 @@ const Water = {
     return st;
   },
   async check() {
-    const s = AppState.settings || {};
-    if (!AppState.token || s.remind_water === 0 || (typeof inQuietHours === 'function' && inQuietHours(s))) return;
+    if (!AppState.token || quietNow() || AppState.settings.remind_water === 0) return;
     const st = Water.state();
     if (st.ml >= Water.GOAL_ML) return;
     const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
     const w = Water.wakeWindow();
     if (nowMin < w.start || nowMin > w.end) return;
     if (Date.now() < st.snoozeUntil) return;
-    if (st.last && Date.now() - st.last < Water.EVERY_MIN * 60000) return;
+    if (st.last && Date.now() - st.last < Water.everyMin() * 60000 + pushGrace()) return;
     // Đúng giờ: tới lúc này trong ngày lẽ ra đã uống bao nhiêu
     const expected = Math.min(Water.GOAL_ML, Math.round(((nowMin - w.start) / Math.max(60, w.end - w.start)) * Water.GOAL_ML));
     st.last = Date.now(); // đặt trước để lần kiểm tra sau (1 phút) không gọi máy chủ lặp lại
@@ -999,9 +998,11 @@ const Water = {
     await Water.syncFromServer(st);
     Water.save(st);
     if (st.ml >= Water.GOAL_ML || st.ml >= expected + Water.GLASS_ML) return; // đã uống đủ / đi trước tiến độ
-    Water.show(st);
+    const fun = await reminderMessage('water');
+    if (quietNow()) return; // vừa vào giờ yên tĩnh trong lúc chờ máy chủ
+    Water.show(st, fun ? fun.body.replace(/\s*\([^)]*\)$/, '') : L(`Uống một cốc ${Water.GLASS_ML} ml nhé.`, `Have a ${Water.GLASS_ML} ml glass.`));
   },
-  show(st) {
+  show(st, line) {
     const stack = document.getElementById('reminderStack');
     if (!stack) return;
     stack.querySelector('[data-reminder="water"]')?.remove();
@@ -1010,7 +1011,7 @@ const Water = {
     card.dataset.reminder = 'water';
     card.innerHTML = `
       <div class="reminder-title">💧 ${L('Đến giờ uống nước', 'Time for water')}</div>
-      <div class="reminder-task">${L(`Uống một cốc ${Water.GLASS_ML} ml. Hôm nay: ${st.ml}/${Water.GOAL_ML} ml.`, `Have a ${Water.GLASS_ML} ml glass. Today: ${st.ml}/${Water.GOAL_ML} ml.`)}</div>
+      <div class="reminder-task">${escapeHTML(line)} <span class="muted-text">${st.ml}/${Water.GOAL_ML} ml</span></div>
       <div class="btn-row">
         <button type="button" class="btn btn-primary small" data-w="drank">${L('Đã uống', 'Done')}</button>
         <button type="button" class="btn btn-secondary small" data-w="snooze">${L('Nhắc lại sau 20′', 'Remind in 20′')}</button>
@@ -1027,7 +1028,7 @@ const Water = {
     card.querySelector('[data-w="close"]').addEventListener('click', () => card.remove());
     stack.prepend(card);
     while (stack.children.length > 3) stack.lastChild.remove();
-    if (typeof alertReminder === 'function') alertReminder(`💧 ${L('Đến giờ uống nước', 'Time for water')}`, L(`Uống một cốc ${Water.GLASS_ML} ml (${st.ml}/${Water.GOAL_ML} ml hôm nay).`, `Have ${Water.GLASS_ML} ml (${st.ml}/${Water.GOAL_ML} ml today).`), 'water');
+    if (typeof alertReminder === 'function') alertReminder(`💧 ${L('Đến giờ uống nước', 'Time for water')}`, `${line} (${st.ml}/${Water.GOAL_ML} ml)`, 'water');
   },
   async drank() {
     const st = Water.state();
@@ -1055,3 +1056,66 @@ const Water = {
   }
 };
 document.addEventListener('DOMContentLoaded', () => Water.start());
+
+/** Nội dung lời nhắc từ máy chủ (cùng kho câu với thông báo khi tắt app); null nếu không lấy được. */
+async function reminderMessage(kind, slot = '') {
+  try { return await apiRequest(`/api/reminders/message?kind=${kind}&slot=${encodeURIComponent(slot)}&language=${AppState.language}`); }
+  catch (e) { return null; }
+}
+
+// ================================================================ LỜI CHÚC, CÂU ĐÙA, ĐỘNG LỰC TRONG NGÀY
+// Giờ gửi theo "Tần suất thông báo", nội dung ở server/reminders.js. Bật / tắt ở Cài đặt. Không gửi trong giờ yên tĩnh.
+const Cheer = {
+  WINDOW_MIN: 30,
+  timer: null,
+  busy: false,
+  shown() {
+    try {
+      const st = JSON.parse(localStorage.getItem('lifecare_cheer') || 'null');
+      if (st && st.date === todayLocal() && Array.isArray(st.slots)) return st.slots;
+    } catch (e) {}
+    return [];
+  },
+  markShown(slot) {
+    try { localStorage.setItem('lifecare_cheer', JSON.stringify({ date: todayLocal(), slots: [...new Set([...Cheer.shown(), slot])] })); } catch (e) {}
+  },
+  async check() {
+    const s = AppState.settings;
+    const times = AppState.reminderPlan && AppState.reminderPlan.cheer_times;
+    if (Cheer.busy || !AppState.token || !s || !times || s.remind_cheer === 0 || quietNow()) return;
+    const nowMin = hmToMin(nowHM());
+    const w = Water.wakeWindow();
+    const slot = times.find(x => {
+      const at = hmToMin(x);
+      return at >= w.start && at <= w.end && nowMin >= at + pushGrace() / 60000 && nowMin < at + Cheer.WINDOW_MIN;
+    });
+    if (!slot || Cheer.shown().includes(slot)) return;
+    Cheer.busy = true;
+    try {
+      const msg = await reminderMessage('cheer', slot);
+      if (!msg || quietNow() || Cheer.shown().includes(slot)) return; // lỗi mạng: lần kiểm tra sau thử lại
+      Cheer.markShown(slot);
+      Cheer.show(msg);
+    } finally { Cheer.busy = false; }
+  },
+  show({ title, body }) {
+    const stack = document.getElementById('reminderStack');
+    stack.querySelector('[data-reminder="cheer"]')?.remove();
+    const card = document.createElement('div');
+    card.className = 'reminder-card cheer';
+    card.dataset.reminder = 'cheer';
+    card.innerHTML = `
+      <div class="cheer-head"><div class="reminder-title">${escapeHTML(title)}</div><button type="button" class="btn-icon small" aria-label="${L('Đóng', 'Close')}">✕</button></div>
+      <div class="reminder-task">${escapeHTML(body)}</div>`;
+    card.querySelector('button').addEventListener('click', () => card.remove());
+    stack.prepend(card);
+    while (stack.children.length > 3) stack.lastChild.remove();
+    browserNotify(title, body, 'cheer'); // chỉ khi đang ở tab khác, không kêu
+  },
+  start() {
+    if (Cheer.timer) return;
+    Cheer.timer = setInterval(Cheer.check, 60000);
+    setTimeout(Cheer.check, 8000);
+  }
+};
+document.addEventListener('DOMContentLoaded', () => Cheer.start());
