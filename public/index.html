@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261201e" />
+  <link rel="stylesheet" href="/css/style.css?v=20261201f" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -433,7 +433,7 @@
             <div class="section-head">
               <div>
                 <h3 class="card-title" style="margin-bottom: 4px;">Thời gian biểu cố định</h3>
-                <p class="muted-text">Chia ngày thành các khung giờ: ngủ nghỉ, ăn uống, đi học, học thêm, giải trí, tập luyện, tự học. Chỉ cần thiết lập một lần, lịch tự lặp lại mỗi tuần và luôn có sẵn cho 6 tháng tới. Thời gian còn trống được AI phân bổ theo mục tiêu và thói quen của bạn. <span id="routineTzLabel"></span></p>
+                <p class="muted-text">Chia ngày thành các khung giờ hợp với công việc của bạn: ngủ, ăn, đi học, đi làm, việc nhà, gia đình, nghỉ ngơi... Chỉ cần thiết lập một lần, lịch tự lặp lại mỗi tuần và luôn có sẵn cho 6 tháng tới. Thời gian còn trống được AI phân bổ theo mục tiêu và thói quen của bạn. <span id="routineTzLabel"></span></p>
               </div>
               <div class="btn-row">
                 <button type="button" class="btn btn-create" data-open-create>+ Tạo lịch trình với AI</button>
@@ -457,10 +457,12 @@
                     <option value="retired">Người nghỉ hưu</option>
                     <option value="other">Khác (tự điền giờ)</option>
                   </select>
+                  <select id="routineVariantSelect" class="form-control" aria-label="Chọn mẫu"></select>
                   <div class="day-picker" id="templateDayPicker"></div>
                   <label class="inline-check"><input type="checkbox" id="routineTemplateReplace" checked /> Thay thời gian biểu hiện tại</label>
                   <button type="button" class="btn btn-secondary btn-apply" id="btnApplyTemplate">Áp dụng mẫu</button>
                 </div>
+                <div class="template-preview" id="templatePreview" hidden></div>
                 <div class="custom-setup" id="customSetup" hidden>
                   <div class="form-group"><label for="customWake">Thức dậy</label><input type="time" id="customWake" class="form-control" value="06:30" /></div>
                   <div class="form-group"><label for="customSleep">Đi ngủ</label><input type="time" id="customSleep" class="form-control" value="22:30" /></div>
@@ -1409,10 +1411,7 @@
         <div class="form-row">
           <div class="form-group">
             <label>Loại</label>
-            <select id="blockType" class="form-control">
-              <option value="sleep">😴 Ngủ nghỉ</option><option value="meal">🍽️ Ăn uống</option><option value="school">🏫 Đi học / đi làm</option>
-              <option value="extra_class">📘 Học thêm</option><option value="leisure">🎮 Giải trí</option><option value="exercise">🏃 Tập luyện</option><option value="study">📚 Tự học</option>
-            </select>
+            <select id="blockType" class="form-control"></select>
           </div>
           <div class="form-group"><label>Tên hiển thị</label><input type="text" id="blockLabel" class="form-control" maxlength="80" placeholder="VD: Học thêm Toán" /></div>
         </div>
@@ -1516,18 +1515,18 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261201e"></script>
-  <script src="/js/i18n-auto.js?v=20261201e"></script>
-  <script src="/js/mood-ui.js?v=20261201e"></script>
-  <script src="/js/wellbeing.js?v=20261201e"></script>
-  <script src="/js/app.js?v=20261201e"></script>
-  <script src="/js/planning-ui.js?v=20261201e"></script>
-  <script src="/js/chat-forms.js?v=20261201e"></script>
-  <script src="/js/create-studio.js?v=20261201e"></script>
-  <script src="/js/ai-sessions.js?v=20261201e"></script>
-  <script src="/js/ai-bubble.js?v=20261201e"></script>
-  <script src="/js/onboarding.js?v=20261201e"></script>
-  <script src="/js/push-ui.js?v=20261201e"></script>
-  <script src="/js/tour.js?v=20261201e"></script>
+  <script src="/js/i18n.js?v=20261201f"></script>
+  <script src="/js/i18n-auto.js?v=20261201f"></script>
+  <script src="/js/mood-ui.js?v=20261201f"></script>
+  <script src="/js/wellbeing.js?v=20261201f"></script>
+  <script src="/js/app.js?v=20261201f"></script>
+  <script src="/js/planning-ui.js?v=20261201f"></script>
+  <script src="/js/chat-forms.js?v=20261201f"></script>
+  <script src="/js/create-studio.js?v=20261201f"></script>
+  <script src="/js/ai-sessions.js?v=20261201f"></script>
+  <script src="/js/ai-bubble.js?v=20261201f"></script>
+  <script src="/js/onboarding.js?v=20261201f"></script>
+  <script src="/js/push-ui.js?v=20261201f"></script>
+  <script src="/js/tour.js?v=20261201f"></script>
 </body>
 </html>

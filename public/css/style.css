@@ -2762,3 +2762,29 @@ label.mood-option-btn:has(input:focus-visible), .score-scale label:has(input:foc
 /* Biểu tượng lịch / đồng hồ trong ô ngày giờ là màu đen mặc định, không thấy được ở nền tối */
 [data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea { color-scheme: dark; }
 .reminder-card.extra { border-left-color: var(--body); }
+
+/* ==========================================================
+   Loại khung giờ cho từng nghề, chọn mẫu và xem trước mẫu
+   ========================================================== */
+:root { --blk-work: #FFEDD5; --blk-work-fg: #9A3412; --blk-commute: #E2E8F0; --blk-commute-fg: #334155; --blk-housework: #ECFCCB; --blk-housework-fg: #3F6212; --blk-family: #FFE4E6; --blk-family-fg: #9F1239; --blk-rest: #CFFAFE; --blk-rest-fg: #155E75; --blk-hobby: #FAE8FF; --blk-hobby-fg: #86198F; }
+[data-theme="dark"] { --blk-work: #40291c; --blk-work-fg: #fdba74; --blk-commute: #2f3b4f; --blk-commute-fg: #cbd5e1; --blk-housework: #2c3a1b; --blk-housework-fg: #bef264; --blk-family: #45222d; --blk-family-fg: #fda4af; --blk-rest: #163a45; --blk-rest-fg: #67e8f9; --blk-hobby: #3e2345; --blk-hobby-fg: #f0abfc; }
+.blk-work { background: var(--blk-work) !important; color: var(--blk-work-fg); } .blk-border-work { border-left-color: var(--blk-work-fg); }
+.blk-commute { background: var(--blk-commute) !important; color: var(--blk-commute-fg); } .blk-border-commute { border-left-color: var(--blk-commute-fg); }
+.blk-housework { background: var(--blk-housework) !important; color: var(--blk-housework-fg); } .blk-border-housework { border-left-color: var(--blk-housework-fg); }
+.blk-family { background: var(--blk-family) !important; color: var(--blk-family-fg); } .blk-border-family { border-left-color: var(--blk-family-fg); }
+.blk-rest { background: var(--blk-rest) !important; color: var(--blk-rest-fg); } .blk-border-rest { border-left-color: var(--blk-rest-fg); }
+.blk-hobby { background: var(--blk-hobby) !important; color: var(--blk-hobby-fg); } .blk-border-hobby { border-left-color: var(--blk-hobby-fg); }
+.legend-more { padding: 3px 10px; border: 1px dashed var(--primary); border-radius: var(--radius-full); background: transparent; color: var(--primary); font: inherit; font-size: 0.74rem; font-weight: 600; cursor: pointer; }
+.legend-more:hover { background: var(--primary-light); }
+.legend-more:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+#routineVariantSelect[hidden], .template-preview[hidden] { display: none; }
+.template-preview { flex-basis: 100%; min-width: 0; font-size: 0.82rem; color: var(--text-heading); }
+.template-preview ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.template-preview li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px; border-radius: var(--radius-sm); }
+.template-preview time { flex-shrink: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.template-preview .tp-label { flex: 1; min-width: 0; font-weight: 600; }
+.template-preview small { flex-shrink: 0; max-width: 40%; text-align: right; }
+@media (max-width: 768px) {
+  .template-preview ul { grid-template-columns: 1fr; }
+  .legend-more { min-height: 36px; }
+}
