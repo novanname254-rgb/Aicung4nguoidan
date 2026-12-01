@@ -291,7 +291,8 @@ function buildWeeklyReportData(tasks = [], healthRecords = [], moodRecords = [],
   const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
   // Sleep stats
-  let avgSleep = 7.2;
+  // Chưa có dữ liệu thì để null (không tự đặt số), giao diện sẽ ghi "chưa có"
+  let avgSleep = null;
   if (healthRecords.length > 0) {
     const totalSleep = healthRecords.reduce((acc, h) => acc + (parseFloat(h.sleep_duration) || 0), 0);
     avgSleep = Math.round((totalSleep / healthRecords.length) * 10) / 10;
@@ -305,7 +306,7 @@ function buildWeeklyReportData(tasks = [], healthRecords = [], moodRecords = [],
     if (positiveMoods.includes(m.mood)) positiveMoodDays++;
     totalStress += (parseInt(m.stress_level) || 3);
   });
-  const avgStress = moodRecords.length > 0 ? Math.round((totalStress / moodRecords.length) * 10) / 10 : 2.5;
+  const avgStress = moodRecords.length > 0 ? Math.round((totalStress / moodRecords.length) * 10) / 10 : null;
 
   let message = lang === 'vi'
     ? `Bạn đã có một tuần nỗ lực không ngừng! Cân bằng giữa học tập, công việc và sức khỏe là một hành trình dài hạn.`

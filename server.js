@@ -1170,18 +1170,18 @@ async function routeRequest(req, res) {
       // Nhắc việc bằng Web Push (khi đã tắt app)
       // GET /api/push/tick: dịch vụ hẹn giờ gọi ~5 phút/lần, header "Authorization: Bearer <CRON_SECRET>"
       if (pathname === '/api/push/tick' && (method === 'GET' || method === 'POST')) {
-        const secret = process.env.CRON_SECRET;
-        const given = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || String(parsedUrl.query.key || '');
-        const ok = secret && given.length === secret.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret));
+        const secret = Buffer.from(Push.cronSecret());
+        const given = Buffer.from((String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || String(parsedUrl.query.key || '')).trim());
+        const ok = secret.length > 0 && given.length === secret.length && crypto.timingSafeEqual(given, secret);
         if (!ok) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
         return sendJSON(res, 200, { success: true, ...(await Push.tick(db)) });
       }
-      // GET /api/push/status · POST /api/push/subscribe {subscription, tz, language} · POST /api/push/unsubscribe {endpoint} · POST /api/push/test
+      // GET /api/push/status · POST /api/push/subscribe {subscription, tz, language} · POST /api/push/unsubscribe {endpoint} · POST /api/push/check {endpoint} · POST /api/push/test
       if (pathname.startsWith('/api/push/')) {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
         if (pathname === '/api/push/status' && method === 'GET') {
-          return sendJSON(res, 200, { success: true, configured: Push.isPushConfigured(), publicKey: process.env.VAPID_PUBLIC_KEY || null, devices: await Push.countSubscriptions(db, user.id) });
+          return sendJSON(res, 200, { success: true, configured: Push.isPushConfigured(), publicKey: Push.publicKey(), devices: await Push.countSubscriptions(db, user.id) });
         }
         if (method !== 'POST') return sendJSON(res, 405, { success: false, message: 'Method not allowed.' });
         const body = await parseBody(req);
@@ -1196,9 +1196,12 @@ async function routeRequest(req, res) {
           await Push.unsubscribe(db, user.id, typeof body.endpoint === 'string' ? body.endpoint : null);
           return sendJSON(res, 200, { success: true, devices: await Push.countSubscriptions(db, user.id) });
         }
+        if (pathname === '/api/push/check') {
+          return sendJSON(res, 200, { success: true, registered: typeof body.endpoint === 'string' && await Push.isSubscribed(db, user.id, body.endpoint) });
+        }
         if (pathname === '/api/push/test') {
-          const n = await Push.sendTest(db, user.id, body.language);
-          return sendJSON(res, 200, { success: true, sent: n });
+          if (!Push.isPushConfigured()) return sendJSON(res, 503, { success: false, message: 'Máy chủ chưa bật nhắc việc khi tắt app (thiếu VAPID key).' });
+          return sendJSON(res, 200, { success: true, ...(await Push.sendTest(db, user.id, body.language)) });
         }
         return sendJSON(res, 404, { success: false, message: 'Not found.' });
       }

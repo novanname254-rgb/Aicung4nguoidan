@@ -448,8 +448,9 @@ function navigateToView(viewName) {
 }
 
 function updateUserUI() {
-  const banner = document.getElementById('guestBanner');
-  if (banner) banner.style.display = AppState.user && AppState.user.is_guest ? 'flex' : 'none';
+  const badge = document.getElementById('guestBadge');
+  if (badge) badge.hidden = !(AppState.user && AppState.user.is_guest);
+  toggleGuestTip(false);
   if (!AppState.user) return;
   document.getElementById('sidebarUserName').innerText = AppState.user.full_name;
   document.getElementById('sidebarUserEmail').innerText = AppState.user.is_guest
@@ -462,6 +463,30 @@ function updateUserUI() {
   // Chưa có ảnh đại diện: dùng ảnh mặc định như trước
   const src = AppState.user.avatar || DEFAULT_AVATAR;
   ['sidebarAvatar', 'headerAvatar'].forEach(id => { const img = document.getElementById(id); if (img) img.src = src; });
+}
+
+/** Badge "Khách" trên thanh đầu trang: rê chuột / bấm để xem giải thích. */
+function toggleGuestTip(open) {
+  const tip = document.getElementById('guestTip');
+  if (!tip) return;
+  tip.hidden = !open;
+  document.getElementById('guestBadgeBtn').setAttribute('aria-expanded', String(open));
+}
+
+function bindGuestBadge() {
+  const wrap = document.getElementById('guestBadge');
+  const btn = document.getElementById('guestBadgeBtn');
+  if (!wrap || !btn) return;
+  const tipOpen = () => !document.getElementById('guestTip').hidden;
+  // Chuột: rê vào là hiện. Cảm ứng / bàn phím: bấm để mở, bấm lại để đóng.
+  wrap.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') toggleGuestTip(true); });
+  wrap.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') toggleGuestTip(false); });
+  btn.addEventListener('click', e => {
+    const mouse = e.pointerType === 'mouse';
+    toggleGuestTip(mouse || !tipOpen());
+  });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) toggleGuestTip(false); });
+  wrap.addEventListener('keydown', e => { if (e.key === 'Escape') { toggleGuestTip(false); btn.focus(); } });
 }
 
 const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80';
@@ -492,7 +517,9 @@ function bindAuthEvents() {
       }
     });
   }
+  bindGuestBadge();
   document.getElementById('guestRegisterBtn')?.addEventListener('click', () => {
+    toggleGuestTip(false);
     showAuthModal(true);
     document.getElementById('showRegisterLink').click();
   });
@@ -628,12 +655,27 @@ function onSignedIn(user, token) {
   AppState.user = user;
   updateUserUI();
   showAuthModal(false);
+  AppState.introReady = runIntro(); // đặt trước loadDashboard: hộp check-in hằng ngày đợi phần này xong
   loadDashboard();
   afterLoginInit(); // planning-ui.js: nhắc việc, danh sách mục tiêu
-  // Người mới (chưa có giờ giấc): hướng dẫn 3 bước
-  setTimeout(() => { if (typeof Onboarding !== 'undefined') Onboarding.maybeStart(); }, 600);
-  // Tour chỉ chỗ (AI ở đâu, các mục làm gì): tự chạy một lần, sau khi các màn hình khác đã đóng
-  setTimeout(() => { if (typeof Tour !== 'undefined') Tour.maybeAutoStart(); }, 1500);
+}
+
+/**
+ * Các màn hình chào mừng, LẦN LƯỢT từng cái: hướng dẫn 3 bước → tour chỉ chỗ → (lần mở sau) check-in hằng ngày.
+ * "Bỏ qua tất cả" ở hướng dẫn 3 bước thì bỏ luôn tour. Trả về true nếu đã hiện màn hình nào đó.
+ */
+async function runIntro() {
+  try {
+    const userId = AppState.user.id;
+    const result = await Onboarding.maybeStart();
+    if (!AppState.user || AppState.user.id !== userId) return true;
+    if (result === 'skip-all') { Tour.markSeen(); return true; }
+    const toured = await Tour.maybeAutoStart();
+    return toured || result !== 'none';
+  } catch (e) {
+    console.warn('[LifeCare] Intro:', e);
+    return false;
+  }
 }
 
 /** Kết thúc phiên khách hiện tại (xoá dữ liệu khách trên server) trước khi đổi tài khoản. */
@@ -1349,6 +1391,22 @@ async function loadTimeline(range = '30days') {
 // ==========================================
 // 7. STATISTICS & CHARTS
 // ==========================================
+/** Ẩn biểu đồ và hiện lời mời ghi dữ liệu khi chưa có gì để vẽ. Trả về true nếu có dữ liệu. */
+function chartOrEmpty(canvasId, hasData, { icon, text, action, run }) {
+  const canvas = document.getElementById(canvasId);
+  const box = canvas.parentElement;
+  box.querySelector('.empty-state')?.remove();
+  canvas.hidden = !hasData;
+  if (hasData) return true;
+  const el = document.createElement('div');
+  el.className = 'empty-state';
+  el.innerHTML = `<span class="empty-icon" aria-hidden="true">${icon}</span><p>${escapeHTML(text)}</p>
+    <button type="button" class="btn btn-secondary small">${escapeHTML(action)}</button>`;
+  el.querySelector('button').addEventListener('click', run);
+  box.appendChild(el);
+  return false;
+}
+
 async function loadStatistics(startDate = null, endDate = null) {
   loadWeeklyReport();
 
@@ -1373,6 +1431,25 @@ async function loadStatistics(startDate = null, endDate = null) {
     }
     const CAT_COLOR = { Study: '--cat-study', Work: '--cat-work', Exercise: '--cat-exercise', Personal: '--cat-personal', Rest: '--cat-rest', Other: '--cat-other' };
 
+    // Chưa có dữ liệu: thay biểu đồ trống bằng lời mời ghi dữ liệu (lọc theo ngày thì ghi rõ là khoảng đã chọn)
+    const none = (vi, en) => (startDate && endDate ? L('Không có dữ liệu trong khoảng ngày đã chọn.', 'No data in the selected dates.') : L(vi, en));
+    const logMood = () => navigateToView('mental');
+    const hasMood = stats.moodHistory.length > 0;
+    const show = {
+      category: chartOrEmpty('categoryChart', Object.keys(stats.categoryCounts).length > 0, {
+        icon: '🗂️', text: none('Thêm việc vào lịch để xem bạn dành thời gian cho những gì.', 'Add tasks to see where your time goes.'),
+        action: L('Thêm công việc', 'Add a task'), run: () => openTaskModal() }),
+      mood: chartOrEmpty('moodChart', hasMood, {
+        icon: '😊', text: none('Ghi cảm xúc mỗi ngày để thấy tâm trạng nào xuất hiện nhiều nhất.', 'Log your mood daily to see which feelings come up most.'),
+        action: L('Ghi cảm xúc', 'Log mood'), run: logMood }),
+      sleep: chartOrEmpty('sleepChart', stats.healthHistory.some(h => h.sleep_duration), {
+        icon: '😴', text: none('Ghi giờ ngủ vài ngày để thấy xu hướng giấc ngủ.', 'Log your sleep for a few days to see the trend.'),
+        action: L('Ghi giấc ngủ', 'Log sleep'), run: () => navigateToView('physical') }),
+      stress: chartOrEmpty('stressChart', hasMood, {
+        icon: '📈', text: none('Điểm danh tâm trạng để theo dõi căng thẳng và động lực.', 'Check in on your mood to track stress and motivation.'),
+        action: L('Điểm danh ngay', 'Check in now'), run: logMood })
+    };
+
     // Productivity Category Chart
     const ctxCategory = document.getElementById('categoryChart').getContext('2d');
     if (AppState.charts.category) AppState.charts.category.destroy();
@@ -1380,7 +1457,7 @@ async function loadStatistics(startDate = null, endDate = null) {
     const catLabels = Object.keys(stats.categoryCounts);
     const catData = Object.values(stats.categoryCounts);
 
-    AppState.charts.category = new Chart(ctxCategory, {
+    AppState.charts.category = !show.category ? null : new Chart(ctxCategory, {
       type: 'doughnut',
       data: {
         labels: catLabels.length > 0 ? catLabels.map(tr) : [L('Chưa có công việc', 'No tasks yet')],
@@ -1408,7 +1485,7 @@ async function loadStatistics(startDate = null, endDate = null) {
     const moodLabels = moodEntries.map(([k]) => k);
     const moodData = moodEntries.map(([, v]) => v);
 
-    AppState.charts.mood = new Chart(ctxMood, {
+    AppState.charts.mood = !show.mood ? null : new Chart(ctxMood, {
       type: 'bar',
       data: {
         labels: moodLabels.length > 0 ? moodLabels.map(tr) : [L('Chưa có dữ liệu', 'No data yet')],
@@ -1435,7 +1512,7 @@ async function loadStatistics(startDate = null, endDate = null) {
     const sleepDates = stats.healthHistory.map(h => h.checkin_date.substring(5));
     const sleepHours = stats.healthHistory.map(h => h.sleep_duration || 0);
 
-    AppState.charts.sleep = new Chart(ctxSleep, {
+    AppState.charts.sleep = !show.sleep ? null : new Chart(ctxSleep, {
       type: 'bar',
       data: {
         labels: sleepDates.length > 0 ? sleepDates : ['Chưa có'],
@@ -1462,7 +1539,7 @@ async function loadStatistics(startDate = null, endDate = null) {
     const stressVals = stats.moodHistory.map(m => m.stress_level || 2);
     const motVals = stats.moodHistory.map(m => m.motivation_level || 4);
 
-    AppState.charts.stress = new Chart(ctxStress, {
+    AppState.charts.stress = !show.stress ? null : new Chart(ctxStress, {
       type: 'line',
       data: {
         labels: moodDates.length > 0 ? moodDates : ['Chưa có'],
@@ -1515,12 +1592,14 @@ async function loadWeeklyReport() {
   try {
     const res = await apiRequest('/api/reports/weekly');
     const rep = res.report;
-    const summaryText = `
+    const none = L('chưa có dữ liệu', 'no data yet');
+    const noData = !rep.totalTasks && rep.avgSleep === null && rep.avgStress === null;
+    const summaryText = noData ? L('Chưa có gì để tổng hợp. Thêm vài công việc và điểm danh mỗi ngày, báo cáo sẽ tự hiện ở đây.', 'Nothing to summarise yet. Add a few tasks and check in daily; your report will appear here.') : `
       "${rep.message}"<br/><br/>
       • <strong>${t('completedTasks')}:</strong> ${rep.completedTasks} / ${rep.totalTasks} (${rep.completionRate}%)<br/>
-      • <strong>${AppState.language === 'vi' ? 'Giấc ngủ trung bình' : 'Average sleep'}:</strong> ${rep.avgSleep} ${AppState.language === 'vi' ? 'giờ/ngày' : 'hours/day'}<br/>
+      • <strong>${AppState.language === 'vi' ? 'Giấc ngủ trung bình' : 'Average sleep'}:</strong> ${rep.avgSleep === null ? none : `${rep.avgSleep} ${L('giờ/ngày', 'hours/day')}`}<br/>
       • <strong>${AppState.language === 'vi' ? 'Ngày có tâm trạng tích cực' : 'Positive mood days'}:</strong> ${rep.positiveMoodDays} / 7 ${AppState.language === 'vi' ? 'ngày' : 'days'}<br/>
-      • <strong>${AppState.language === 'vi' ? 'Mức căng thẳng trung bình' : 'Average stress'}:</strong> ${rep.avgStress} / 5<br/><br/>
+      • <strong>${AppState.language === 'vi' ? 'Mức căng thẳng trung bình' : 'Average stress'}:</strong> ${rep.avgStress === null ? none : `${rep.avgStress} / 5`}<br/><br/>
       💡 <em>${rep.encouragement}</em>
     `;
     document.getElementById('weeklyReportSummaryText').innerHTML = summaryText;

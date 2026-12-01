@@ -3,7 +3,9 @@
  *   1. Giờ giấc: dậy, ngủ, giờ học / làm (phiếu "routine" dùng chung với khung chat)
  *   2. Mục tiêu đầu tiên: chọn nhanh hoặc tự gõ (có thể bỏ qua)
  *   3. Bấm "Tạo lịch trình": mở màn hình Tạo lịch trình, mục tiêu đã điền sẵn
- * Bấm "Bỏ qua" ở bước nào cũng được; đã xong hoặc đã bỏ qua thì không hiện lại trên máy này.
+ * "Để sau" chỉ bỏ qua bước giờ giấc; "Bỏ qua tất cả" đóng luôn cả phần này lẫn tour chỉ chỗ.
+ * Đã xong hoặc đã bỏ qua thì không hiện lại trên máy này (mọi phiên khách dùng chung một dấu).
+ * maybeStart() trả về Promise: "none" (không cần hiện) | "done" | "skip-all". Xem runIntro() trong app.js.
  */
 const Onboarding = (() => {
   const GOALS = [
@@ -12,19 +14,25 @@ const Onboarding = (() => {
   ];
   let root = null;
   let goal = '';
+  let resolveIntro = null;
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const lbl = pair => (AppState.language === 'en' ? pair[1] : pair[0]);
-  const flagKey = () => `lifecare_onboarded.${(AppState.user && AppState.user.id) || 'anon'}`;
+  const flagKey = () => `lifecare_onboarded.${AppState.user && AppState.user.is_guest ? 'guest' : (AppState.user && AppState.user.id) || 'anon'}`;
   const done = () => { try { return localStorage.getItem(flagKey()) === '1'; } catch (e) { return false; } };
   const markDone = () => { try { localStorage.setItem(flagKey(), '1'); } catch (e) { /* bỏ qua */ } };
 
   /** Gọi sau khi đăng nhập: chỉ hiện với tài khoản chưa có giờ giấc và chưa xem hướng dẫn trên máy này. */
   async function maybeStart() {
-    if (!AppState.user || done() || root || typeof ChatForms === 'undefined') return;
+    if (!AppState.user || done() || root || typeof ChatForms === 'undefined') return 'none';
+    const userId = AppState.user.id;
     const intake = await ChatForms.loadIntake();
-    if (intake && intake.wake && intake.sleep) { markDone(); return; }
-    start(intake || {});
+    if (!AppState.user || AppState.user.id !== userId || root) return 'none'; // đã đăng xuất / đổi tài khoản trong lúc tải
+    if (intake && intake.wake && intake.sleep) { markDone(); return 'none'; }
+    return new Promise(resolve => {
+      resolveIntro = resolve;
+      start(intake || {});
+    });
   }
 
   function start(intake) {
@@ -44,13 +52,13 @@ const Onboarding = (() => {
       <div class="onb-card">
         <header class="onb-head">
           <div class="onb-steps" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
-          <button type="button" class="onb-skip">${esc(L('Bỏ qua', 'Skip'))}</button>
+          <button type="button" class="onb-skip">${esc(L('Bỏ qua tất cả', 'Skip all'))}</button>
         </header>
         <div class="onb-body"></div>
       </div>`;
     document.body.appendChild(root);
-    root.querySelector('.onb-skip').addEventListener('click', finish);
-    root.addEventListener('keydown', e => { if (e.key === 'Escape') finish(); });
+    root.querySelector('.onb-skip').addEventListener('click', () => finish('skip-all'));
+    root.addEventListener('keydown', e => { if (e.key === 'Escape') finish('skip-all'); });
     stepRoutine(intake);
   }
 
@@ -81,6 +89,12 @@ const Onboarding = (() => {
       }
     });
     body.appendChild(form);
+    const later = document.createElement('button');
+    later.type = 'button';
+    later.className = 'onb-skip onb-later';
+    later.textContent = L('Để sau, sang bước tiếp theo', 'Later, go to the next step');
+    later.addEventListener('click', stepGoal);
+    body.appendChild(later);
     form.querySelector('input:not([type="hidden"]), select')?.focus({ preventScroll: true });
   }
 
@@ -133,7 +147,7 @@ const Onboarding = (() => {
          <button type="button" class="btn btn-create" data-go>${esc(L('＋ Tạo lịch trình', '＋ Create schedule'))}</button>`
       : `<button type="button" class="btn btn-primary" data-later>${esc(L('Bắt đầu dùng', 'Start using LifeCare'))}</button>`;
     body.appendChild(act);
-    act.querySelector('[data-later]').addEventListener('click', finish);
+    act.querySelector('[data-later]').addEventListener('click', () => finish());
     act.querySelector('[data-go]')?.addEventListener('click', () => {
       finish();
       if (typeof CreateStudio !== 'undefined') CreateStudio.open({ goal });
@@ -141,10 +155,11 @@ const Onboarding = (() => {
     (act.querySelector('[data-go]') || act.querySelector('[data-later]')).focus({ preventScroll: true });
   }
 
-  function finish() {
+  function finish(result = 'done') {
     markDone();
     if (root) root.remove();
     root = null;
+    if (resolveIntro) { resolveIntro(result); resolveIntro = null; }
     if (typeof loadDashboard === 'function' && AppState.activeView === 'dashboard') loadDashboard();
   }
 

@@ -11,7 +11,7 @@ const Tour = (() => {
   // target: hàm trả về CSS selector (tuỳ điện thoại / máy tính); không có target = thẻ giữa màn hình
   const STEPS = [
     { title: ['Chào mừng đến LifeCare 👋', 'Welcome to LifeCare 👋'],
-      text: ['Mình chỉ nhanh các chỗ quan trọng, chưa tới 1 phút. Bấm "Tiếp" để đi tiếp, hoặc "Bỏ qua" nếu đã quen.', 'A quick tour of the key places, under a minute. Press “Next”, or “Skip” if you know your way around.'] },
+      text: ['Mình chỉ nhanh các chỗ quan trọng, chưa tới 1 phút. Bấm "Tiếp" để đi tiếp, hoặc "Bỏ qua tất cả" nếu đã quen.', 'A quick tour of the key places, under a minute. Press “Next”, or “Skip all” if you know your way around.'] },
     { target: () => '#btnCreateSchedule',
       title: ['Tạo lịch trình', 'Create schedule'],
       text: ['Bấm đây khi có mục tiêu mới (VD: ôn thi, học tiếng Anh). AI hỏi vài câu rồi xếp lịch vào giờ trống của bạn. Bạn xem bản nháp trước khi lưu.', 'Use this for a new goal (e.g. exams, English). The AI asks a few questions, then fits a plan into your free time. You review the draft before saving.'] },
@@ -44,7 +44,7 @@ const Tour = (() => {
   let i = 0, root = null, spot = null, card = null, onEnd = null;
   const lbl = pair => (AppState.language === 'en' ? pair[1] : pair[0]);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const key = () => `lifecare_tour_done.${(AppState.user && AppState.user.id) || 'anon'}`;
+  const key = () => `lifecare_tour_done.${AppState.user && AppState.user.is_guest ? 'guest' : (AppState.user && AppState.user.id) || 'anon'}`;
   const seen = () => { try { return localStorage.getItem(key()) === '1'; } catch (e) { return true; } };
   const markSeen = () => { try { localStorage.setItem(key(), '1'); } catch (e) { /* bỏ qua */ } };
 
@@ -59,8 +59,9 @@ const Tour = (() => {
     return visible(el) ? el : null;
   };
 
-  function start({ auto = false } = {}) {
+  function start({ auto = false, onClose = null } = {}) {
     if (root) return;
+    onEnd = onClose;
     if (typeof closeUserMenu === 'function') closeUserMenu();
     document.getElementById('aiChatDrawer')?.classList.remove('active');
     i = 0;
@@ -105,7 +106,7 @@ const Tour = (() => {
       <h3 class="tour-title" id="tourTitle">${esc(lbl(step.title))}</h3>
       <p class="tour-text" id="tourText">${esc(lbl(step.text))}</p>
       <div class="tour-actions">
-        <button type="button" class="tour-skip" data-t="skip">${esc(last ? '' : L('Bỏ qua', 'Skip'))}</button>
+        <button type="button" class="tour-skip" data-t="skip">${esc(last ? '' : L('Bỏ qua tất cả', 'Skip all'))}</button>
         <span>
           ${i ? `<button type="button" class="btn btn-ghost" data-t="prev">${esc(L('Trước', 'Back'))}</button>` : ''}
           <button type="button" class="btn btn-primary" data-t="next">${esc(last ? L('Xong', 'Done') : L('Tiếp', 'Next'))}</button>
@@ -162,22 +163,28 @@ const Tour = (() => {
     if (typeof onEnd === 'function') { const f = onEnd; onEnd = null; f(); }
   }
 
-  /** Tự chạy một lần: đợi khi không còn hướng dẫn người mới / màn hình Tạo lịch trình / hộp thoại nào đang mở. */
+  /**
+   * Tự chạy một lần: đợi khi không còn màn hình Tạo lịch trình / hộp thoại nào đang mở.
+   * Trả về Promise: true khi tour đã chạy và đóng, false nếu không cần chạy.
+   */
   function maybeAutoStart() {
-    if (!AppState.user || seen() || root) return;
+    if (!AppState.user || seen() || root) return Promise.resolve(false);
+    return new Promise(resolve => {
     const busy = () => document.querySelector('.onb-overlay, .modal-overlay.active') || document.body.classList.contains('studio-open') || document.getElementById('authModal')?.classList.contains('active');
     let tries = 0;
+    const stop = () => { clearInterval(timer); resolve(false); };
     const timer = setInterval(() => {
-      if (!AppState.user || seen() || root) return clearInterval(timer);
-      if (busy()) { if (++tries > 600) clearInterval(timer); return; } // chờ tối đa ~10 phút
+      if (!AppState.user || seen() || root) return stop();
+      if (busy()) { if (++tries > 1200) stop(); return; } // chờ tối đa ~10 phút
       clearInterval(timer);
-      setTimeout(() => { if (!busy() && !seen()) start({ auto: true }); }, 400);
-    }, 1000);
+      start({ auto: true, onClose: () => resolve(true) });
+    }, 500);
+    });
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-tour-start]').forEach(b => b.addEventListener('click', () => start()));
   });
 
-  return { start, maybeAutoStart };
+  return { start, maybeAutoStart, markSeen };
 })();
