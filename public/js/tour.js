@@ -12,7 +12,7 @@ const Tour = (() => {
   const STEPS = [
     { title: ['Chào mừng đến LifeCare 👋', 'Welcome to LifeCare 👋'],
       text: ['Mình chỉ nhanh các chỗ quan trọng, chưa tới 1 phút. Bấm "Tiếp" để đi tiếp, hoặc "Bỏ qua tất cả" nếu đã quen.', 'A quick tour of the key places, under a minute. Press “Next”, or “Skip all” if you know your way around.'] },
-    { target: () => '#btnCreateSchedule',
+    { target: () => '#btnCreateSchedule', view: 'dashboard', // trang Thời gian biểu có nút riêng nên ẩn nút này
       title: ['Tạo lịch trình', 'Create schedule'],
       text: ['Bấm đây khi có mục tiêu mới (VD: ôn thi, học tiếng Anh). AI hỏi vài câu rồi xếp lịch vào giờ trống của bạn. Bạn xem bản nháp trước khi lưu.', 'Use this for a new goal (e.g. exams, English). The AI asks a few questions, then fits a plan into your free time. You review the draft before saving.'] },
     { target: () => '#openAiDrawerBtn',

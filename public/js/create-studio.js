@@ -50,8 +50,9 @@ const CreateStudio = (() => {
     ...((i.focus_times && i.focus_times.length ? i.focus_times : (i.focus_time ? [i.focus_time] : [])).filter(k => FOCUS[k]).map(k => (lang === 'vi' ? FOCUS[k][0] : lbl(FOCUS[k])))),
     ...(i.focus_windows || []).map(w => `${w.start}–${w.end}`)
   ].join(', ');
-  // Không có hạn thì lặp tuần mẫu 4 tuần; có hạn thì lặp đến ngày hạn (server giới hạn 26 tuần).
-  const NO_DEADLINE_WEEKS = 4;
+  // Có hạn thì lặp tuần mẫu đến ngày hạn; không có hạn thì lặp 6 tháng (26 tuần, bằng HORIZON_DAYS ở máy chủ).
+  // Lịch quá dày thì máy chủ rút ngắn lại và báo trong kết quả.
+  const NO_DEADLINE_WEEKS = 26;
   const repeatUntil = () => S.answers.deadline || addDaysStr(todayLocal(), NO_DEADLINE_WEEKS * 7 - 1);
   const pick = (obj, keys) => Object.fromEntries(keys.filter(k => obj && obj[k] !== undefined).map(k => [k, obj[k]]));
 
@@ -676,7 +677,7 @@ const CreateStudio = (() => {
     const btn = side.querySelector('[data-apply]');
     if (btn) { btn.disabled = true; btn.textContent = L('Đang áp dụng…', 'Applying…'); }
     try {
-      const r = await apiRequest('/api/plan/apply', { method: 'POST', body: JSON.stringify({ tasks: S.draft, repeat_until: repeatUntil() }) });
+      const r = await apiRequest('/api/plan/apply', { method: 'POST', body: JSON.stringify({ tasks: S.draft, repeat: true, repeat_until: S.answers.deadline || '' }) });
       S.applied = true;
       S.phase = 'chat';
       S.appliedUntil = r.repeatedUntil || null;
@@ -688,9 +689,11 @@ const CreateStudio = (() => {
       const untilEn = r.repeatedUntil ? `, through ${r.repeatedUntil}` : '';
       bot(L(
         `Đã áp dụng ${r.added} buổi vào thời gian biểu${untilVi}${r.blocksCreated ? ` và tạo ${r.blocksCreated} khung giờ cố định từ giờ giấc của bạn` : ''}.` +
+          (r.shortened ? '\nLịch khá dày nên mình rút ngắn thời gian lặp để không quá nhiều dữ liệu.' : '') +
           (skipped.length ? `\n${skipped.length} buổi bị bỏ qua vì trùng giờ với lịch có sẵn: ${namesText}.` : '') +
           '\nBạn vẫn có thể nhắn tiếp để đổi giờ, thêm hay bớt việc. Mình sẽ sửa thẳng vào lịch.',
         `Applied ${r.added} sessions${untilEn}${r.blocksCreated ? ` and created ${r.blocksCreated} fixed blocks from your hours` : ''}.` +
+          (r.shortened ? '\nThis is a dense plan, so it repeats for a shorter time to limit the amount of data.' : '') +
           (skipped.length ? `\n${skipped.length} skipped because they overlap existing plans: ${namesText}.` : '') +
           '\nKeep chatting to move, add or remove tasks. I will edit the schedule directly.'
       ));
@@ -795,7 +798,7 @@ const CreateStudio = (() => {
     const weeks = Math.ceil((daysBetweenStr(todayLocal(), until) + 1) / 7);
     return S.answers.deadline
       ? L(`Khi áp dụng, tuần này được lặp lại mỗi tuần đến hạn ${fmtDMY(until)} (khoảng ${weeks} tuần).`, `When applied, this week repeats every week until ${until} (about ${weeks} weeks).`)
-      : L(`Chưa có hạn: khi áp dụng, tuần này được lặp lại ${NO_DEADLINE_WEEKS} tuần (đến ${fmtDMY(until)}).`, `No deadline: when applied, this week repeats for ${NO_DEADLINE_WEEKS} weeks (until ${until}).`);
+      : L(`Chưa có hạn: khi áp dụng, tuần này được lặp lại trong 6 tháng (đến ${fmtDMY(until)}). Lịch quá dày có thể được rút ngắn.`, `No deadline: when applied, this week repeats for 6 months (until ${until}). Very dense plans may be shortened.`);
   }
   const daysBetweenStr = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 

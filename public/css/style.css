@@ -2517,3 +2517,91 @@ canvas[hidden] { display: none !important; }
   .month-hint .btn-row { width: 100%; }
   .month-hint .btn-row .btn { flex: 1; min-height: 40px; }
 }
+
+/* ==========================================================
+   Thời gian biểu: thu gọn thiết lập nhanh, phạm vi tuần, cân bằng, hoàn tác
+   ========================================================== */
+body[data-view="routine"] #btnCreateSchedule { display: none; } /* trang này đã có nút "Tạo lịch trình với AI" */
+.quick-setup { border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-subtle); }
+.quick-setup summary { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; padding: 11px 14px; cursor: pointer; list-style: none; color: var(--text-heading); border-radius: var(--radius-md); }
+.quick-setup summary::-webkit-details-marker { display: none; }
+.quick-setup summary::before { content: '▸'; color: var(--text-muted); transition: transform 0.15s; }
+.quick-setup[open] summary::before { transform: rotate(90deg); }
+.quick-setup summary:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.quick-setup .template-box { background: transparent; padding-top: 2px; }
+.custom-setup { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; }
+.custom-setup[hidden] { display: none; }
+.custom-setup .form-group { margin: 0; }
+.custom-setup .template-hint { grid-column: 1 / -1; }
+
+.routine-scope { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 12px; font-size: 0.8rem; color: var(--text-muted); }
+.routine-scope span { display: inline-flex; align-items: center; gap: 6px; }
+.scope-key { width: 16px; height: 12px; border-radius: 4px; background: var(--blk-school); border: 1px solid var(--blk-school-fg); flex-shrink: 0; }
+.scope-key.week-only { border: 2px dashed var(--blk-school-fg); }
+.rw-block.week-only { outline: 2px dashed currentColor; outline-offset: -2px; }
+.badge-week-only { border: 1px dashed currentColor; color: var(--primary); background: var(--primary-light); }
+.routine-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.routine-toolbar .btn-danger-soft { margin-left: auto; }
+#routineNextWeek:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.balance-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin-bottom: 12px; padding: 10px 14px; border-radius: var(--radius-md); font-size: 0.84rem; color: var(--text-main); background: var(--ok-bg); border-left: 4px solid var(--ok); }
+.balance-bar[hidden] { display: none; }
+.balance-bar.warn { background: var(--warn-bg); border-left-color: var(--warn); }
+.balance-bar.bad { background: var(--bad-bg); border-left-color: var(--bad); }
+.bal-items { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.bal-title { color: var(--text-muted); }
+.bal-item { display: inline-flex; align-items: center; gap: 6px; }
+.bal-item b { color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.bal-dot { width: 9px; height: 9px; border-radius: 50%; }
+.bal-dot.sleep { background: var(--blk-sleep-fg); }
+.bal-dot.work { background: var(--primary); }
+.bal-dot.rest { background: var(--blk-leisure-fg); }
+.bal-dot.move { background: var(--blk-exercise-fg); }
+.bal-status { font-weight: 600; color: var(--text-heading); }
+
+.scope-set { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+.scope-set[hidden], #blockUntilGroup[hidden], #taskRepeatUntilGroup[hidden] { display: none; }
+.scope-set legend { font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+.scope-option { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer; font-size: 0.88rem; }
+.scope-option:has(input:checked) { border-color: var(--primary); background: var(--primary-light); }
+.choice-overlay { z-index: 1250; }
+.choice-box { max-width: 440px; }
+.choice-list { display: grid; gap: 8px; margin: 12px 0; }
+.choice-option { display: grid; gap: 2px; padding: 12px 14px; text-align: left; font: inherit; color: var(--text-heading); background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); cursor: pointer; }
+.choice-option small { color: var(--text-muted); font-size: 0.8rem; }
+.choice-option:hover { border-color: var(--primary); background: var(--primary-light); }
+.choice-option:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.choice-box > .btn { width: 100%; }
+.task-list-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 4px 0; font-size: 0.85rem; color: var(--text-muted); }
+
+.undo-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 130; display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(560px, calc(100vw - 170px)); padding: 11px 14px 13px 16px; border-radius: var(--radius-md); overflow: hidden; background: #172033; color: #fff; font-size: 0.88rem; box-shadow: var(--shadow-lg); }
+.undo-bar[hidden] { display: none; }
+[data-theme="dark"] .undo-bar { background: #E2E8F0; color: #0F172A; }
+.undo-bar button { flex-shrink: 0; min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.18); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+[data-theme="dark"] .undo-bar button { background: rgba(15, 23, 42, 0.14); }
+.undo-bar button:focus-visible { outline: 3px solid #8DB2F2; outline-offset: 1px; }
+.undo-progress { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: #8DB2F2; transform-origin: left; }
+.undo-bar.counting .undo-progress { animation: undoCount 5s linear forwards; }
+@keyframes undoCount { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .undo-bar.counting .undo-progress { animation: none; } .quick-setup summary::before { transition: none; } }
+@media (max-width: 768px) {
+  .undo-bar { left: 12px; right: 80px; width: auto; max-width: none; transform: none; justify-content: space-between; bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 14px); }
+  .routine-toolbar .btn { flex: 1 1 auto; min-height: 40px; }
+  .routine-toolbar .btn-danger-soft { margin-left: 0; }
+}
+
+/* ==========================================================
+   Trợ lý AI: nền nút đậm hơn, chữ trắng dễ đọc ở cả giao diện sáng và tối
+   ========================================================== */
+:root { --ai-btn: #2449A0; --ai-btn-hover: #1B3A85; }
+[data-theme="dark"] { --ai-btn: #3562C4; --ai-btn-hover: #2B53AB; }
+.ai-bubble { background: var(--ai-btn); }
+.ai-bubble svg { fill: rgba(255, 255, 255, 0.28); }
+.ai-head-btn { background: rgba(15, 23, 42, 0.42); }
+.ai-head-btn:hover { background: rgba(15, 23, 42, 0.62); }
+.ai-mode-btn { background: color-mix(in srgb, var(--ai-btn) 36%, var(--bg-card)); color: var(--text-heading); }
+.ai-mode-btn:hover { background: color-mix(in srgb, var(--ai-btn) 48%, var(--bg-card)); }
+.ai-mode-btn.active, .ai-new-goal-btn, #aiChatForm .btn-primary { background: var(--ai-btn); color: #fff; }
+.ai-mode-btn.active:hover, .ai-new-goal-btn:hover, #aiChatForm .btn-primary:hover { background: var(--ai-btn-hover); }
+.ai-mode-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+.ai-new-goal-btn { border: 1px solid transparent; }

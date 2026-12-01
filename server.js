@@ -6,6 +6,8 @@ const crypto = require('node:crypto');
 
 const { getDb, initDatabase, hashPassword, verifyPassword } = require('./server/db');
 const P = require('./server/planning');
+const Series = require('./server/series');
+const Routine = require('./server/routine');
 const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSession, deleteSession } = require('./server/auth');
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
 const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require('./server/llm-assistant');
@@ -681,7 +683,8 @@ async function routeRequest(req, res) {
           for (let j = i + 1; j < timedTasks.length; j++) {
             const a = timedTasks[i];
             const b = timedTasks[j];
-            if (a.date === b.date && a.start_time < b.end_time && a.end_time > b.start_time) {
+            if (a.date !== b.date) break; // danh sách đã xếp theo ngày
+            if ( a.start_time < b.end_time && a.end_time > b.start_time) {
               overlaps.push({ task1Id: a.id, task2Id: b.id, task1Title: a.title, task2Title: b.title, date: a.date });
             }
           }
@@ -708,6 +711,10 @@ async function routeRequest(req, res) {
         const deadline = P.isRealDate(body.deadline) ? body.deadline : null;
         const goal_id = body.goal_id && (await db.prepare('SELECT id FROM goals WHERE id = ? AND user_id = ?').get(body.goal_id, user.id)) ? body.goal_id : null;
 
+        if (!P.isRealDate(date)) return sendJSON(res, 400, { success: false, message: 'Ngày không hợp lệ.' });
+        if (Series.FREQS.includes(recurring) && body.repeat_until && !(P.isRealDate(body.repeat_until) && body.repeat_until >= date)) {
+          return sendJSON(res, 400, { success: false, message: 'Ngày dừng lặp phải từ ngày bắt đầu trở đi.' });
+        }
         // Không cho công việc mới đè lên công việc đã có cùng ngày.
         if (start_time && end_time) {
           if (!P.isTime(start_time) || !P.isTime(end_time) || end_time <= start_time) {
@@ -721,31 +728,17 @@ async function routeRequest(req, res) {
         const taskId = 'task_' + crypto.randomUUID();
         const now = new Date().toISOString();
 
-        await db.prepare(`
-          INSERT INTO tasks (id, user_id, title, description, category, priority, date, start_time, end_time, status, is_event, reminder_time, recurring, goal_id, duration_minutes, deadline, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          taskId,
-          user.id,
-          title.trim(),
-          description || '',
-          category,
-          priority || 'medium',
-          date,
-          start_time || null,
-          end_time || null,
-          is_event ? 1 : 0,
-          reminder_time || null,
-          recurring || 'none',
-          goal_id,
-          duration_minutes,
-          deadline,
-          now,
-          now
-        );
+        await Series.insertTask(db, {
+          id: taskId, user_id: user.id, title: title.trim(), description, category, priority, date, start_time, end_time,
+          is_event, reminder_time, recurring: 'none', goal_id, duration_minutes, deadline, created_at: now, updated_at: now
+        });
+        // Lặp lại: tạo sẵn các buổi sau, đến ngày đã chọn / hạn chót, không có hạn thì 6 tháng
+        const repeat = Series.FREQS.includes(recurring)
+          ? await Series.startSeries(db, user.id, await db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId), recurring, { until: body.repeat_until, tz })
+          : null;
 
         const created = await db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
-        return sendJSON(res, 201, { success: true, message: 'Task created successfully.', task: created, overlapWarning });
+        return sendJSON(res, 201, { success: true, message: 'Task created successfully.', task: created, repeat, overlapWarning });
       }
 
       // PUT /api/tasks/:id
@@ -767,6 +760,14 @@ async function routeRequest(req, res) {
           const titleProblem = rejectUnrealistic(body.title, { tz, language: body.language, allowUnrealistic: true });
           if (titleProblem) return sendJSON(res, titleProblem.status, titleProblem.body);
         }
+        // Việc trong chuỗi lặp: mặc định chỉ sửa buổi này; scope "following" sửa buổi này và tạo lại các buổi sau.
+        const following = body.scope === 'following' && !!existing.series_id;
+        const becomesSeries = !existing.series_id && Series.FREQS.includes(body.recurring);
+        if ((following || becomesSeries) && Series.FREQS.includes(body.recurring) && body.repeat_until &&
+          !(P.isRealDate(body.repeat_until) && body.repeat_until >= (body.date || existing.date))) {
+          return sendJSON(res, 400, { success: false, message: 'Ngày dừng lặp phải từ ngày bắt đầu trở đi.' });
+        }
+        const later = following ? await Series.laterInSeries(db, user.id, existing) : [];
         // Không cho đổi ngày/giờ đè lên công việc khác.
         // Chỉ kiểm tra khi ngày/giờ thật sự đổi (sửa tên một việc cũ đang trùng giờ vẫn được).
         const timeChanged = ['date', 'start_time', 'end_time'].some(k => body[k] !== undefined && body[k] !== '' && body[k] !== existing[k]);
@@ -778,7 +779,7 @@ async function routeRequest(req, res) {
             if (!P.isTime(ns) || !P.isTime(ne) || ne <= ns) {
               return sendJSON(res, 400, { success: false, message: 'Giờ kết thúc phải sau giờ bắt đầu (HH:MM).' });
             }
-            const conflict = await P.findConflict(db, user.id, { date: nd, start_time: ns, end_time: ne, excludeId: taskId });
+            const conflict = await P.findConflict(db, user.id, { date: nd, start_time: ns, end_time: ne, excludeId: taskId, excludeIds: later.map(t => t.id) });
             if (conflict) return sendJSON(res, 409, { success: false, message: P.conflictMessage(conflict, body.language), conflict });
           }
         }
@@ -813,7 +814,7 @@ async function routeRequest(req, res) {
           body.date, body.start_time, body.end_time, body.status,
           body.is_event !== undefined ? (body.is_event ? 1 : 0) : null,
           body.reminder_time,
-          body.recurring,
+          existing.series_id || becomesSeries ? null : body.recurring, // chuỗi lặp do Series lo
           duration_minutes,
           goalId,
           deadline,
@@ -822,12 +823,23 @@ async function routeRequest(req, res) {
           user.id
         );
 
+        let repeat = null;
+        if (following) {
+          await Series.deleteTasks(db, user.id, later.map(t => t.id));
+          const freq = body.recurring === undefined ? existing.recurring : body.recurring;
+          if (!Series.FREQS.includes(freq)) {
+            await db.prepare("UPDATE tasks SET series_id = NULL, repeat_until = NULL, recurring = 'none' WHERE id = ? AND user_id = ?").run(taskId, user.id);
+          }
+          repeat = await Series.startSeries(db, user.id, await db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId), freq, { until: body.repeat_until, tz });
+        } else if (becomesSeries) {
+          repeat = await Series.startSeries(db, user.id, await db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId), body.recurring, { until: body.repeat_until, tz });
+        }
         const updated = await db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
         // Đánh dấu xong / bỏ đánh dấu: ghi lại tiến độ (để tính % mục tiêu và dự báo).
         if (updated.status !== existing.status || updated.goal_id !== existing.goal_id) {
           await P.syncTaskProgress(db, user.id, updated, tz);
         }
-        return sendJSON(res, 200, { success: true, message: 'Task updated successfully.', task: updated });
+        return sendJSON(res, 200, { success: true, message: 'Task updated successfully.', task: updated, repeat });
       }
 
       // POST /api/tasks/bulk-delete – xoá nhiều công việc một lần: { ids: [...] } hoặc { start, end } (cả tuần)
@@ -845,15 +857,17 @@ async function routeRequest(req, res) {
         } else {
           return sendJSON(res, 400, { success: false, message: 'Cần danh sách ids hoặc khoảng ngày start/end hợp lệ.' });
         }
-        let deleted = 0;
-        for (const id of ids) {
-          const r = await db.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').run(id, user.id);
-          if (r.changes) {
-            deleted += r.changes;
-            await db.prepare("DELETE FROM progress_logs WHERE user_id = ? AND task_id = ? AND kind = 'task_done'").run(user.id, id);
-          }
-        }
-        return sendJSON(res, 200, { success: true, deleted });
+        const undo = await Series.deleteTasks(db, user.id, ids);
+        return sendJSON(res, 200, { success: true, deleted: undo.tasks.length, undo });
+      }
+
+      // POST /api/tasks/restore – hoàn tác xoá / kéo thả công việc: { tasks: [...], logs: [...] }
+      if (pathname === '/api/tasks/restore' && method === 'POST') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const restored = await Series.restoreTasks(db, user.id, await parseBody(req));
+        if (!restored) return sendJSON(res, 400, { success: false, message: 'Dữ liệu hoàn tác không hợp lệ.' });
+        return sendJSON(res, 200, { success: true, restored });
       }
 
       // DELETE /api/tasks/:id
@@ -862,13 +876,15 @@ async function routeRequest(req, res) {
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
 
         const taskId = pathname.replace('/api/tasks/', '');
-        const resDelete = await db.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').run(taskId, user.id);
-        if (resDelete.changes === 0) {
+        const target = await db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(taskId, user.id);
+        if (!target) {
           return sendJSON(res, 404, { success: false, message: 'Task not found or unauthorized.' });
         }
-        await db.prepare("DELETE FROM progress_logs WHERE user_id = ? AND task_id = ? AND kind = 'task_done'").run(user.id, taskId);
+        // ?scope=following: xoá cả các buổi sau (chưa xong) trong chuỗi lặp
+        const later = parsedUrl.query.scope === 'following' ? await Series.laterInSeries(db, user.id, target) : [];
+        const undo = await Series.deleteTasks(db, user.id, [taskId, ...later.map(t => t.id)]);
 
-        return sendJSON(res, 200, { success: true, message: 'Task deleted successfully.' });
+        return sendJSON(res, 200, { success: true, message: 'Task deleted successfully.', deleted: undo.tasks.length, undo });
       }
 
       // ----------------------------------------
@@ -1336,7 +1352,7 @@ async function routeRequest(req, res) {
           // Chưa cấu hình GROQ_API_KEY: dùng bộ luật cũ.
           const recentHealth = await db.prepare('SELECT * FROM health_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 7').all(user.id);
           const recentMood = await db.prepare('SELECT * FROM mood_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 7').all(user.id);
-          const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? ORDER BY date DESC LIMIT 30').all(user.id);
+          const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? AND date <= ? ORDER BY date DESC LIMIT 30').all(user.id, P.addDays(P.localNow(tz).date, 7));
           aiResult = await generateAIWellnessReply(userMessage, { user, recentHealth, recentMood, tasks, mode, language });
         }
 
@@ -1389,7 +1405,7 @@ async function routeRequest(req, res) {
         // Fetch health & mood records merged into chronological date cards
         const health = await db.prepare('SELECT * FROM health_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT ?').all(user.id, limitDays);
         const mood = await db.prepare('SELECT * FROM mood_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT ?').all(user.id, limitDays);
-        const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? ORDER BY date DESC LIMIT 200').all(user.id);
+        const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? AND date <= ? ORDER BY date DESC LIMIT 1000').all(user.id, P.localNow(tz).date);
 
         // Group by date
         const timelineMap = new Map();
@@ -1426,7 +1442,9 @@ async function routeRequest(req, res) {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
 
-        const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ?').all(user.id);
+        // Chỉ xét 7 ngày tới: lịch lặp sẵn 6 tháng không được làm lệch nhận xét
+        const recToday = P.localNow(tz).date;
+        const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? AND date >= ? AND date <= ?').all(user.id, recToday, P.addDays(recToday, 6));
         const recs = analyzeScheduleBalance(tasks, lang);
 
         return sendJSON(res, 200, { success: true, ...recs });
@@ -1437,7 +1455,9 @@ async function routeRequest(req, res) {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
 
-        const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ?').all(user.id);
+        // Báo cáo tuần: 7 ngày gần nhất (tính cả hôm nay)
+        const repToday = P.localNow(tz).date;
+        const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? AND date >= ? AND date <= ?').all(user.id, P.addDays(repToday, -6), repToday);
         const recentHealth = await db.prepare('SELECT * FROM health_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 7').all(user.id);
         const recentMood = await db.prepare('SELECT * FROM mood_checkins WHERE user_id = ? ORDER BY checkin_date DESC LIMIT 7').all(user.id);
 
@@ -1482,6 +1502,10 @@ async function routeRequest(req, res) {
           moodQuery += ' AND checkin_date >= ? AND checkin_date <= ? ORDER BY checkin_date ASC';
           moodParams.push(startDate, endDate);
         } else {
+          // Không chọn khoảng ngày: không tính các buổi lặp lại ở tương lai xa
+          taskQuery += ' AND date <= ?';
+          taskParams.push(P.addDays(P.localNow(tz).date, 6));
+
           healthQuery += ' ORDER BY checkin_date DESC LIMIT ?';
           healthParams.push(days);
 
@@ -1668,7 +1692,8 @@ async function routeRequest(req, res) {
       // POST /api/plan/apply – áp dụng lịch trình AI đề xuất (bản nháp) vào thời gian biểu.
       // Việc nào trùng giờ với việc đã có hoặc khung giờ cố định thì bỏ qua và báo lại.
       // repeat_until (YYYY-MM-DD, tuỳ chọn): bản nháp là một tuần mẫu, lặp lại mỗi tuần đến ngày này
-      // (tối đa 26 tuần kể từ hôm nay), để thời hạn 2 tuần, 1 tháng... được xếp đủ chứ không chỉ 7 ngày.
+      // (tối đa 6 tháng kể từ hôm nay). repeat = true mà không có repeat_until (chưa có hạn): lặp đủ 6 tháng.
+      // Lịch quá dày thì rút ngắn số tuần để không quá nhiều dữ liệu (shortened = true).
       if (pathname === '/api/plan/apply' && method === 'POST') {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
@@ -1682,18 +1707,28 @@ async function routeRequest(req, res) {
         const now = new Date().toISOString();
 
         // Lặp tuần mẫu đến hạn
-        const MAX_APPLY = 800;
+        list.forEach(t => { if (t) delete t.series_id; }); // mã chuỗi chỉ do máy chủ đặt
         let repeatedUntil = null;
+        let shortened = false;
         const today = P.localNow(tz).date;
-        if (P.isRealDate(body.repeat_until) && body.repeat_until >= today) {
-          const until = body.repeat_until < P.addDays(today, 26 * 7) ? body.repeat_until : P.addDays(today, 26 * 7);
+        const repeatUntil = P.isRealDate(body.repeat_until) && body.repeat_until >= today ? body.repeat_until : null;
+        if (repeatUntil || (body.repeat === true && !body.repeat_until)) {
+          const until = P.repeatEnd(today, repeatUntil);
           const base = list.filter(t => t && P.isRealDate(t.date));
-          for (let week = 1; list.length < MAX_APPLY; week++) {
+          const room = (await Series.copyBudget(db, user.id, today)) - list.length;
+          let copied = 0;
+          let last = base.reduce((m, t) => (t.date > m ? t.date : m), '');
+          base.forEach(t => { t.series_id = 'ser_' + crypto.randomUUID(); });
+          for (let week = 1; base.length; week++) {
             const copies = base.map(t => ({ ...t, date: P.addDays(t.date, 7 * week) })).filter(t => t.date <= until);
             if (!copies.length) break;
-            list.push(...copies.slice(0, MAX_APPLY - list.length));
+            if (copied + copies.length > room) { shortened = true; break; } // luôn dừng ở cuối một tuần trọn vẹn
+            list.push(...copies);
+            copied += copies.length;
+            last = copies.reduce((m, t) => (t.date > m ? t.date : m), last);
           }
-          repeatedUntil = list.reduce((m, t) => (t && t.date > m ? t.date : m), '') || null;
+          if (!copied) base.forEach(t => { delete t.series_id; });
+          repeatedUntil = last || null;
         }
 
         // Chưa có thời gian biểu: tạo khung giờ ngủ / đi học / ăn uống từ phiếu thông tin
@@ -1718,101 +1753,60 @@ async function routeRequest(req, res) {
             if (conflict) { skipped.push({ title: t.title, reason: P.conflictMessage(conflict) }); continue; }
           }
           const goalId = t.goal_id && (await db.prepare('SELECT id FROM goals WHERE id = ? AND user_id = ?').get(t.goal_id, user.id)) ? t.goal_id : null;
-          await db.prepare(`
-            INSERT INTO tasks (id, user_id, title, description, category, priority, date, start_time, end_time, status, is_event, reminder_time, recurring, goal_id, duration_minutes, deadline, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, 'none', ?, ?, ?, ?, ?)
-          `).run('task_' + crypto.randomUUID(), user.id, t.title, t.description || '', t.category, t.priority, t.date, t.start_time || null, t.end_time || null,
-            goalId, t.duration_minutes || null, t.deadline || null, now, now);
+          await Series.insertTask(db, {
+            ...t, id: 'task_' + crypto.randomUUID(), user_id: user.id, status: 'pending', goal_id: goalId,
+            recurring: raw.series_id ? 'weekly' : 'none', series_id: raw.series_id || null, repeat_until: raw.series_id ? repeatedUntil : null,
+            created_at: now, updated_at: now
+          });
           added++;
         }
-        return sendJSON(res, 200, { success: true, added, skipped, blocksCreated, repeatedUntil });
+        return sendJSON(res, 200, { success: true, added, skipped, blocksCreated, repeatedUntil, shortened });
       }
 
       if (pathname === '/api/routine' || pathname.startsWith('/api/routine/')) {
         const user = await getAuthUser(req);
         if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
-        const now = new Date().toISOString();
-
-        const validateBlock = (b, partial) => {
-          const out = {};
-          if (b.block_type !== undefined || !partial) {
-            if (!P.BLOCK_TYPES.includes(b.block_type)) return [null, 'Loại khung giờ không hợp lệ.'];
-            out.block_type = b.block_type;
+        const horizon = P.horizonEnd(P.localNow(tz).date);
+        // Lỗi nhập liệu / trùng giờ từ server/routine.js -> trả về đúng mã lỗi
+        const run = async (status, fn) => {
+          try {
+            return sendJSON(res, status, { success: true, ...(await fn()) });
+          } catch (err) {
+            if (!err.status) throw err;
+            return sendJSON(res, err.status, { success: false, message: err.message, ...err.extra });
           }
-          if (b.label !== undefined) out.label = String(b.label || '').trim().slice(0, 80) || null;
-          for (const k of ['start_time', 'end_time']) {
-            if (b[k] !== undefined || !partial) {
-              if (!P.isTime(b[k])) return [null, 'Giờ phải có dạng HH:MM.'];
-              out[k] = b[k];
-            }
-          }
-          if (out.start_time && out.end_time && out.start_time === out.end_time) return [null, 'Giờ bắt đầu và kết thúc không được trùng nhau.'];
-          if (b.days !== undefined || !partial) {
-            const days = P.parseDays(b.days);
-            if (!days.length) return [null, 'Chọn ít nhất một ngày trong tuần.'];
-            out.days = days.join(',');
-          }
-          return [out, null];
         };
 
         if (pathname === '/api/routine' && method === 'GET') {
-          const blocks = await db.prepare('SELECT * FROM routine_blocks WHERE user_id = ? ORDER BY start_time').all(user.id);
-          return sendJSON(res, 200, { success: true, blocks, blockTypes: P.BLOCK_TYPES, blockLabels: P.BLOCK_LABELS, templates: Object.keys(P.ROUTINE_TEMPLATES) });
+          const blocks = await Routine.rowsOf(db, user.id);
+          return sendJSON(res, 200, { success: true, blocks, horizon, blockTypes: P.BLOCK_TYPES, blockLabels: P.BLOCK_LABELS, templates: [...Object.keys(P.ROUTINE_TEMPLATES), 'other'] });
         }
-
+        // scope: 'week' (kèm week_start) = chỉ tuần đó; mặc định = mọi tuần. Kết quả có "undo" để hoàn tác.
         if (pathname === '/api/routine' && method === 'POST') {
           const body = await parseBody(req);
-          const [b, problem] = validateBlock(body, false);
-          if (problem) return sendJSON(res, 400, { success: false, message: problem });
-          const existingBlocks = await db.prepare('SELECT * FROM routine_blocks WHERE user_id = ?').all(user.id);
-          const clash = P.findBlockConflict(existingBlocks, b);
-          if (clash) return sendJSON(res, 409, { success: false, message: `Khung giờ này trùng với "${clash.title}" (${clash.start}–${clash.end}). Hãy chọn giờ còn trống.`, conflict: clash });
-          const id = 'blk_' + crypto.randomUUID();
-          await db.prepare(`INSERT INTO routine_blocks (id, user_id, block_type, label, start_time, end_time, days, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, user.id, b.block_type, b.label || P.BLOCK_LABELS[b.block_type], b.start_time, b.end_time, b.days, now, now);
-          return sendJSON(res, 201, { success: true, block: await db.prepare('SELECT * FROM routine_blocks WHERE id = ?').get(id) });
+          return run(201, () => Routine.add(db, user.id, body, tz));
         }
-
         // POST /api/routine/template – áp dụng mẫu thời gian biểu cho cả tuần hoặc các ngày được chọn
         if (pathname === '/api/routine/template' && method === 'POST') {
           const body = await parseBody(req);
-          const template = P.ROUTINE_TEMPLATES[body.template];
-          if (!template) return sendJSON(res, 400, { success: false, message: 'Mẫu không tồn tại.' });
-          const onlyDays = body.days ? P.parseDays(body.days) : null;
-          if (body.replace) await db.prepare('DELETE FROM routine_blocks WHERE user_id = ?').run(user.id);
-          let created = 0;
-          for (const b of template) {
-            const days = onlyDays ? b.days.filter(d => onlyDays.includes(d)) : b.days;
-            if (!days.length) continue;
-            await db.prepare(`INSERT INTO routine_blocks (id, user_id, block_type, label, start_time, end_time, days, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run('blk_' + crypto.randomUUID(), user.id, b.block_type, b.label, b.start_time, b.end_time, days.join(','), now, now);
-            created++;
-          }
-          return sendJSON(res, 200, { success: true, created });
+          return run(200, () => Routine.applyTemplate(db, user.id, body, tz));
+        }
+        if (pathname === '/api/routine/undo' && method === 'POST') {
+          const body = await parseBody(req);
+          return run(200, () => Routine.undo(db, user.id, body));
         }
 
-        const blockId = pathname.split('/')[3];
-        if (blockId && method === 'PUT') {
+        const [, , , blockId, action] = pathname.split('/');
+        if (blockId && action === 'move' && method === 'POST') {
           const body = await parseBody(req);
-          const [b, problem] = validateBlock(body, true);
-          if (problem) return sendJSON(res, 400, { success: false, message: problem });
-          const keys = Object.keys(b);
-          if (!keys.length) return sendJSON(res, 400, { success: false, message: 'Không có gì để cập nhật.' });
-          const allBlocks = await db.prepare('SELECT * FROM routine_blocks WHERE user_id = ?').all(user.id);
-          const current = allBlocks.find(x => x.id === blockId);
-          if (current) {
-            const clash = P.findBlockConflict(allBlocks, { ...current, ...b }, blockId);
-            if (clash) return sendJSON(res, 409, { success: false, message: `Khung giờ này trùng với "${clash.title}" (${clash.start}–${clash.end}). Hãy chọn giờ còn trống.`, conflict: clash });
-          }
-          const r = await db.prepare(`UPDATE routine_blocks SET ${keys.map(k => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND user_id = ?`)
-            .run(...keys.map(k => b[k]), now, blockId, user.id);
-          if (!r.changes) return sendJSON(res, 404, { success: false, message: 'Không tìm thấy khung giờ.' });
-          return sendJSON(res, 200, { success: true, block: await db.prepare('SELECT * FROM routine_blocks WHERE id = ?').get(blockId) });
+          return run(200, () => Routine.move(db, user.id, blockId, body, tz));
         }
-        if (blockId && method === 'DELETE') {
-          const r = await db.prepare('DELETE FROM routine_blocks WHERE id = ? AND user_id = ?').run(blockId, user.id);
-          if (!r.changes) return sendJSON(res, 404, { success: false, message: 'Không tìm thấy khung giờ.' });
-          return sendJSON(res, 200, { success: true });
+        if (blockId && !action && method === 'PUT') {
+          const body = await parseBody(req);
+          return run(200, () => Routine.update(db, user.id, blockId, body, tz));
+        }
+        if (blockId && !action && method === 'DELETE') {
+          return run(200, () => Routine.remove(db, user.id, blockId, parsedUrl.query, tz));
         }
       }
 
@@ -1826,7 +1820,7 @@ async function routeRequest(req, res) {
         if (end < start) end = start;
         if (P.daysBetween(start, end) > 41) end = P.addDays(start, 41);
 
-        const blocks = await db.prepare('SELECT * FROM routine_blocks WHERE user_id = ?').all(user.id);
+        const blocks = await P.activeBlocks(db, user.id, tz);
         const tasks = await db.prepare('SELECT * FROM tasks WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY start_time').all(user.id, start, end);
         const disruptions = await db.prepare('SELECT * FROM disruptions WHERE user_id = ? AND date >= ? AND date <= ?').all(user.id, start, end);
         const free = await P.findFreeSlots(db, user.id, start, end, { minMinutes: 30, tz });
@@ -1835,13 +1829,13 @@ async function routeRequest(req, res) {
           days.push({
             date: d,
             weekday: P.dayKey(d),
-            blocks: P.blocksForDate(blocks, d).map(b => ({ id: b.id, block_type: b.block_type, label: b.label, start: P.toHM(b.start), end: b.end === 1440 ? '24:00' : P.toHM(b.end) })),
+            blocks: P.blocksForDate(blocks, d).map(b => ({ id: b.id, block_type: b.block_type, label: b.label, week_only: P.isWeekOnly(b), start: P.toHM(b.start), end: b.end === 1440 ? '24:00' : P.toHM(b.end) })),
             tasks: tasks.filter(t => t.date === d),
             disruptions: disruptions.filter(x => x.date === d),
             free_slots: free.filter(f => f.date === d)
           });
         }
-        return sendJSON(res, 200, { success: true, today, timezone: tz, days });
+        return sendJSON(res, 200, { success: true, today, timezone: tz, horizon: P.horizonEnd(today), days });
       }
 
       // ----------------------------------------
