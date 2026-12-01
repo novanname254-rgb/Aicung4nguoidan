@@ -1374,7 +1374,6 @@ async function loadGoalAlerts() {
         `The goal "${g.title}" (id: ${g.id}) has a warning: ${g.progress.feasibility.message} Please help me make it feasible.`
       ), { intent: 'behind_schedule' });
     }));
-    notifyFeasibilityOncePerDay(alerts);
   } catch (e) {
     box.innerHTML = '';
   }
@@ -1506,6 +1505,7 @@ function onPushShown({ tag, slot }) {
     st.last = Date.now();
     Water.save(st);
   } else if (tag === 'cheer' && slot) Cheer.markShown(slot);
+  else if (String(tag).startsWith('extra-')) ExtraReminders.mark(tag.slice(6));
   else if (String(tag).startsWith('task-')) {
     const id = tag.slice(5);
     const st = reminderState();
@@ -1777,16 +1777,6 @@ function bindTodayReminderPicker() {
   window.addEventListener('pointerdown', unlockReminderAudio, { once: true });
 }
 
-function notifyFeasibilityOncePerDay(alerts) {
-  const s = AppState.settings || {};
-  if (!alerts.length || s.remind_overdue === 0 || quietNow()) return; // giờ yên tĩnh: để lần sau
-  const key = 'lifecare_feasibility_notified';
-  if (localStorage.getItem(key) === todayLocal()) return;
-  localStorage.setItem(key, todayLocal());
-  const g = alerts[0];
-  browserNotify(L('⚠️ Mục tiêu có nguy cơ không kịp', '⚠️ Goal at risk'), `${g.title}: ${g.progress.feasibility.message}`, 'feasibility');
-}
-
 /**
  * Thông báo hệ thống. Mặc định chỉ hiện khi đang ở tab khác; force = hiện cả khi đang mở app.
  * sound = để máy phát âm báo + rung mặc định (silent: false, renotify). Trả về true nếu đã hiện.
@@ -1834,14 +1824,32 @@ function startReminderEngine() {
   // Định kỳ lấy lại cài đặt (giờ yên tĩnh có thể vừa đổi trên máy khác) rồi danh sách việc hôm nay
   setInterval(() => { if (AppState.token) loadReminderSettings().then(refreshReminderTasks); }, 5 * 60000);
   // Điện thoại tạm dừng bộ đếm khi app chạy nền: quay lại app thì kiểm tra ngay
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && AppState.token) loadReminderSettings().then(() => { refreshReminderTasks(); Water.check(); Cheer.check(); }); });
-  navigator.serviceWorker?.addEventListener('message', e => { if (e.data && e.data.type === 'lifecare-push') onPushShown(e.data); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && AppState.token) loadReminderSettings().then(() => { refreshReminderTasks(); Water.check(); Cheer.check(); ExtraReminders.check(); }); });
+  navigator.serviceWorker?.addEventListener('message', e => {
+    if (e.data && e.data.type === 'lifecare-push') onPushShown(e.data);
+    if (e.data && e.data.type === 'lifecare-open') openReminderUrl(e.data.url);
+  });
+}
+
+/** Bấm vào thông báo: mở đúng trang ("/?view=mental"). clean = xoá tham số khỏi thanh địa chỉ sau khi dùng. */
+const REMINDER_VIEWS = ['dashboard', 'planner', 'goals', 'physical', 'mental'];
+function openReminderUrl(href, clean = false) {
+  let url;
+  try { url = new URL(href, location.origin); } catch (e) { return; }
+  const view = url.searchParams.get('view');
+  if (!view) return;
+  if (clean) {
+    url.searchParams.delete('view');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+  if (AppState.token && REMINDER_VIEWS.includes(view)) navigateToView(view);
 }
 
 function afterLoginInit() {
   if (typeof PushUI !== 'undefined') PushUI.refresh();
   loadReminderSettings().then(refreshReminderTasks);
   refreshGoalOptions(true);
+  openReminderUrl(location.href, true);
 }
 
 // ================================================================ GẮN SỰ KIỆN

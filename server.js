@@ -582,6 +582,34 @@ async function routeRequest(req, res) {
         }
       }
 
+      // GET /api/reminders/due?skip=id,id&push=1 – các lời nhắc (nghỉ mắt, điểm danh, hạn chót...) đang tới lượt khi mở app.
+      // skip: những mục app vừa nhắc, chưa tới lượt lại. push=1: thiết bị này cũng nhận Web Push, nên bỏ qua những gì
+      // máy chủ đã gửi và chờ thêm vài phút để máy chủ nhắc trước.
+      if (pathname === '/api/reminders/due' && method === 'GET') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const settings = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(user.id);
+        const now = P.localNow(tz);
+        const nowMin = P.toMin(now.time);
+        const due = [], checked = [];
+        if (!Remind.inQuiet(settings, nowMin)) {
+          const skip = new Set(String(parsedUrl.query.skip || '').split(','));
+          const hasPush = parsedUrl.query.push === '1';
+          const isEn = parsedUrl.query.language === 'en';
+          for (const x of Remind.extraReminders(db, user, settings, { date: now.date, nowMin, tz, grace: hasPush ? 7 : 0 })) {
+            if (skip.has(x.id)) continue;
+            if (hasPush) {
+              const sent = await db.prepare('SELECT sent_at, times FROM push_sent WHERE id = ?').get(Remind.extraKey(x.id, user.id, now.date));
+              if (sent && ((Number(sent.times) || 1) >= x.max || Date.now() - Date.parse(sent.sent_at) < (x.every + 7) * 60000)) continue;
+            }
+            const message = await x.load();
+            if (message) due.push({ id: x.id, view: x.view, every: x.every, max: x.max, ...message(isEn) });
+            else if (x.once) checked.push(x.id);
+          }
+        }
+        return sendJSON(res, 200, { success: true, due, checked });
+      }
+
       // GET /api/reminders/message?kind=water|cheer&slot=HH:MM – nội dung lời nhắc khi đang mở app
       if (pathname === '/api/reminders/message' && method === 'GET') {
         const user = await getAuthUser(req);

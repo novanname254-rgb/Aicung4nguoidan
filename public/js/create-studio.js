@@ -1119,3 +1119,88 @@ const Cheer = {
   }
 };
 document.addEventListener('DOMContentLoaded', () => Cheer.start());
+
+// ================================================================ NGHỈ MẮT, ĐIỂM DANH, CẢM XÚC, HẠN CHÓT, MỤC TIÊU
+// Máy chủ quyết định mục nào tới lượt (extraReminders trong server/reminders.js), dùng chung với thông báo khi tắt app.
+// Trên máy chỉ nhớ hôm nay đã nhắc mục nào, lúc mấy giờ, để không nhắc lại quá sớm.
+const ExtraReminders = {
+  EVERY_MS: 5 * 60000,
+  timer: null,
+  busy: false,
+  action: id => ({
+    break: L('Đã nghỉ', 'Done'),
+    health: L('Điểm danh ngay', 'Check in now'),
+    mood: L('Ghi cảm xúc', 'Log my mood'),
+    goal: L('Xem mục tiêu', 'View goals')
+  }[id] || L('Xem công việc', 'View tasks')),
+  state() {
+    const user = AppState.user ? AppState.user.id : '';
+    try {
+      const st = JSON.parse(localStorage.getItem('lifecare_extra') || 'null');
+      if (st && st.date === todayLocal() && st.user === user && st.items) return st;
+    } catch (e) {}
+    return { date: todayLocal(), user, items: {} };
+  },
+  mark(id, { every, max } = {}) {
+    const st = ExtraReminders.state();
+    const old = st.items[id] || {};
+    const plan = AppState.reminderPlan || {};
+    st.items[id] = {
+      last: Date.now(), times: (old.times || 0) + 1,
+      every: every ?? old.every ?? (id === 'break' ? plan.break_minutes || 120 : 0),
+      max: max ?? old.max ?? (id === 'break' ? 16 : 1)
+    };
+    try { localStorage.setItem('lifecare_extra', JSON.stringify(st)); } catch (e) {}
+  },
+  /** Những mục vừa nhắc, chưa tới lượt lại. */
+  notYet() {
+    return Object.entries(ExtraReminders.state().items)
+      .filter(([, x]) => x.times >= x.max || Date.now() - x.last < x.every * 60000 + pushGrace() - TIMER_SLACK_MS)
+      .map(([id]) => id);
+  },
+  async check() {
+    if (ExtraReminders.busy || !AppState.token || quietNow()) return;
+    ExtraReminders.busy = true;
+    const user = AppState.user && AppState.user.id;
+    try {
+      const res = await apiRequest(`/api/reminders/due?skip=${ExtraReminders.notYet().join(',')}&push=${pushGrace() ? 1 : 0}&language=${AppState.language}`);
+      if (quietNow() || !AppState.user || AppState.user.id !== user) return; // vừa vào giờ yên tĩnh hoặc đổi tài khoản
+      res.checked.forEach(id => ExtraReminders.mark(id, { every: 0, max: 1 }));
+      const skip = ExtraReminders.notYet(); // máy chủ có thể vừa gửi push trong lúc chờ
+      // Mỗi lượt chỉ hiện một lời nhắc, để mở app ra không bị nhiều thẻ cùng lúc; phần còn lại ở các lượt sau
+      const next = res.due.find(x => !skip.includes(x.id));
+      if (!next) return;
+      ExtraReminders.mark(next.id, next);
+      ExtraReminders.show(next);
+    } catch (e) { /* lỗi mạng: lượt sau thử lại */ } finally { ExtraReminders.busy = false; }
+  },
+  show({ id, view, title, body }) {
+    const stack = document.getElementById('reminderStack');
+    const key = `extra-${id}`;
+    stack.querySelector(`[data-reminder="${key}"]`)?.remove();
+    const card = document.createElement('div');
+    card.className = 'reminder-card extra';
+    card.dataset.reminder = key;
+    card.innerHTML = `
+      <div class="reminder-title">${escapeHTML(title)}</div>
+      <div class="reminder-task">${escapeHTML(body)}</div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary small" data-x="go">${ExtraReminders.action(id)}</button>
+        <button type="button" class="btn-icon small" data-x="close" aria-label="${L('Đóng', 'Close')}">✕</button>
+      </div>`;
+    card.querySelector('[data-x="go"]').addEventListener('click', () => {
+      card.remove();
+      if (id !== 'break') navigateToView(view);
+    });
+    card.querySelector('[data-x="close"]').addEventListener('click', () => card.remove());
+    stack.prepend(card);
+    while (stack.children.length > 3) stack.lastChild.remove();
+    browserNotify(title, body, key); // chỉ khi đang ở tab khác, không kêu
+  },
+  start() {
+    if (ExtraReminders.timer) return;
+    ExtraReminders.timer = setInterval(ExtraReminders.check, ExtraReminders.EVERY_MS);
+    setTimeout(ExtraReminders.check, 20000);
+  }
+};
+document.addEventListener('DOMContentLoaded', () => ExtraReminders.start());

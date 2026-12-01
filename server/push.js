@@ -9,7 +9,7 @@
  * kèm header "Authorization: Bearer <CRON_SECRET>". Mỗi lần gọi, máy chủ gửi (theo múi giờ của thiết bị, trừ giờ yên tĩnh):
  * - Công việc chưa xong: lặp lại theo "Nhắc lại nếu chưa xác nhận hoàn thành" từ lúc bắt đầu đến khi xong hoặc hết giờ;
  *   hết giờ mà vẫn chưa xong thì hỏi han nhẹ nhàng thêm vài lần trong 1 giờ (MAX_MISSED, MISSED_MIN_GAP).
- * - Uống nước và lời chúc / câu đùa / động lực: xem server/reminders.js.
+ * - Uống nước, lời chúc / câu đùa / động lực, nghỉ mắt, điểm danh, cảm xúc, hạn chót, mục tiêu: xem server/reminders.js.
  */
 const crypto = require('node:crypto');
 const P = require('./planning');
@@ -104,19 +104,24 @@ async function sendTo(db, sub, payload, { urgency = 'high', ttl = 1800 } = {}) {
 /**
  * Gửi một lời nhắc tới mọi thiết bị của người dùng nếu đã tới lượt, rồi ghi lại lần gửi.
  * every: số phút giữa hai lần (0 = chỉ một lần); max: số lần tối đa cho khoá này.
+ * load (tuỳ chọn): chỉ chạy khi đã tới lượt, trả về hàm nội dung hoặc null (không cần nhắc);
+ * once: kết quả null cũng được ghi lại để hôm đó không kiểm tra nữa.
  * Không tới được thiết bị nào vì lỗi tạm thời thì trả lại trạng thái cũ để lần hẹn giờ sau thử lại.
  */
-async function remind(db, userId, list, { key, every = 0, max = 1, urgency, ttl, build }, stats) {
+async function remind(db, userId, list, { key, every = 0, max = 1, urgency, ttl, build, load, once = false }, stats) {
   const prev = await db.prepare('SELECT sent_at, times FROM push_sent WHERE id = ?').get(key);
   const times = prev ? Number(prev.times) || 1 : 0;
   if (times >= max) return;
   if (prev && Date.now() - Date.parse(prev.sent_at) < every * 60000 - JITTER_MS) return;
+  const message = load ? await load() : null;
+  if (load && !message && !once) return;
   const nowIso = new Date().toISOString();
   if (prev) await db.prepare('UPDATE push_sent SET sent_at = ?, times = ? WHERE id = ?').run(nowIso, times + 1, key);
   else await db.prepare('INSERT INTO push_sent (id, user_id, sent_at, times) VALUES (?, ?, ?, 1)').run(key, userId, nowIso);
+  if (load && !message) return;
   let delivered = false, retry = false;
   for (const sub of list) {
-    const r = await sendTo(db, sub, { url: '/', ...build(sub.language === 'en', times) }, { urgency, ttl });
+    const r = await sendTo(db, sub, { url: '/', ...build(sub.language === 'en', times, message) }, { urgency, ttl });
     if (r.ok) { stats.sent++; delivered = true; }
     else { stats.failed++; if (!r.gone) retry = true; }
   }
@@ -126,17 +131,7 @@ async function remind(db, userId, list, { key, every = 0, max = 1, urgency, ttl,
   }
 }
 
-/** Mã các công việc người dùng đã bỏ tích trong danh sách nhắc. */
-function mutedTasks(settings) {
-  try {
-    const ids = JSON.parse((settings && settings.remind_off) || '[]');
-    return new Set(Array.isArray(ids) ? ids : []);
-  } catch {
-    return new Set();
-  }
-}
-
-/** Mọi lời nhắc của một người: công việc (lặp lại đến khi xong), uống nước, lời chúc. */
+/** Mọi lời nhắc của một người: công việc (lặp lại đến khi xong), uống nước, lời chúc và R.extraReminders. */
 async function tickUser(db, userId, list, stats) {
   const settings = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(userId);
   const now = P.localNow(list[0].tz || undefined);
@@ -146,7 +141,7 @@ async function tickUser(db, userId, list, stats) {
 
   if (!(settings && R.isOff(settings.remind_tasks))) {
     const repeat = Number(settings && settings.remind_repeat_minutes) || 15;
-    const muted = mutedTasks(settings);
+    const muted = R.mutedTasks(settings);
     const tasks = await db.prepare("SELECT id, title, start_time, end_time, duration_minutes, status FROM tasks WHERE user_id = ? AND date = ? AND start_time IS NOT NULL AND start_time != ''")
       .all(userId, now.date);
     for (const t of tasks) {
@@ -167,6 +162,13 @@ async function tickUser(db, userId, list, stats) {
   }
 
   const user = await db.prepare('SELECT id, psych_profile FROM users WHERE id = ?').get(userId);
+  for (const x of R.extraReminders(db, user, settings, { date: now.date, nowMin, tz: list[0].tz || undefined })) {
+    await remind(db, userId, list, {
+      key: R.extraKey(x.id, userId, now.date), every: x.every, max: x.max, once: x.once, load: x.load, urgency: 'normal', ttl,
+      build: (en, times, message) => ({ ...message(en), tag: `extra-${x.id}`, url: `/?view=${x.view}` })
+    }, stats);
+  }
+
   const slot = R.cheerSlot(settings, user, nowMin);
   const ml = await R.waterToday(db, userId, now.date);
   const water = R.waterNeeded(settings, user, nowMin, ml);
