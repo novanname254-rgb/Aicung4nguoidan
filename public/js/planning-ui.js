@@ -182,8 +182,32 @@ function renderMonth(area, year, monthIdx) {
         ${maxPills && list.length > maxPills ? `<div class="day-more">+${list.length - maxPills}</div>` : ''}
       </button>`;
   }
-  area.innerHTML = html + `</div>`;
+  area.innerHTML = monthHintHTML(year, monthIdx, byDate) + html + `</div>`;
+  area.querySelector('[data-month-create]')?.addEventListener('click', () => CreateStudio.open());
+  area.querySelector('[data-month-add]')?.addEventListener('click', e => openTaskModal(null, e.currentTarget.dataset.monthAdd));
   area.querySelectorAll('[data-goto-day]').forEach(c => c.addEventListener('click', () => setCalendarView('day', c.dataset.gotoDay)));
+}
+
+/** Gợi ý phía trên lịch tháng khi tháng này / tháng tới còn trống hoặc mới có vài ngày có việc. */
+function monthHintHTML(year, monthIdx, byDate) {
+  const month = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+  const today = todayLocal();
+  if (month < today.slice(0, 7)) return ''; // tháng đã qua: không cần mời lên lịch
+  const busyDays = Object.keys(byDate).filter(d => d.startsWith(month)).length;
+  if (busyDays >= 5) return '';
+  const addDate = month === today.slice(0, 7) ? today : `${month}-01`;
+  const title = busyDays ? L(`Tháng này mới có ${busyDays} ngày có việc`, `Only ${busyDays} day${busyDays > 1 ? 's' : ''} planned this month`)
+    : L('Tháng này chưa có việc nào', 'Nothing planned this month');
+  return `
+    <div class="month-hint">
+      <span class="empty-icon" aria-hidden="true">🗓️</span>
+      <div class="month-hint-text"><strong>${title}</strong>
+        <p>${L('Cho AI biết mục tiêu để xếp việc vào giờ trống, hoặc tự thêm từng việc.', 'Tell the AI your goal to fill your free time, or add tasks yourself.')}</p></div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary small" data-month-create>${L('Tạo lịch với AI', 'Plan with AI')}</button>
+        <button type="button" class="btn btn-secondary small" data-month-add="${addDate}">${L('Thêm việc', 'Add task')}</button>
+      </div>
+    </div>`;
 }
 
 function taskBadges(t, compact) {
@@ -1211,8 +1235,11 @@ function loadPsychForm() {
 }
 
 // ================================================================ CHECK-IN TRẠNG THÁI MỖI NGÀY
-function maybePromptDailyCheckin(doneToday) {
+async function maybePromptDailyCheckin(doneToday) {
   if (doneToday) return;
+  // Đợi hướng dẫn người mới / tour xong; nếu vừa xem chúng thì để lần mở app sau mới hỏi
+  if (await AppState.introReady) return;
+  if (!AppState.user) return;
   // Đang xem hướng dẫn người mới / đang tạo lịch trình: không bật thêm hộp check-in (hỏi lại lần sau)
   const busy = () => document.querySelector('.onb-overlay, .tour-root') || document.body.classList.contains('studio-open');
   if (busy()) return;

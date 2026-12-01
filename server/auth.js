@@ -185,6 +185,22 @@ async function seedInitialDemoData(userId, lang = 'vi') {
     }
   ];
 
+  // Thêm việc rải từ 3 tuần trước tới 3 tuần sau (14:00–17:00, ngoài khung giờ cố định mẫu) để lịch tháng không trống
+  const spread = [
+    [S('Học tiếng Anh: luyện nghe', 'English: listening practice'), 'Study', 'medium', '14:00', '15:00'],
+    [S('Chạy bộ nhẹ', 'Easy run'), 'Exercise', 'medium', '16:15', '17:00'],
+    [S('Làm bài tập nhóm', 'Group assignment'), 'Work', 'high', '14:30', '16:00'],
+    [S('Đọc sách thư giãn', 'Read for fun'), 'Rest', 'low', '15:30', '16:15'],
+    [S('Dọn phòng & giặt đồ', 'Tidy up & laundry'), 'Personal', 'low', '15:00', '16:00']
+  ];
+  [-21, -19, -18, -16, -14, -12, -11, -9, -7, -5, -4, 2, 4, 5, 7, 9, 10, 12, 14, 16, 18, 19, 21].forEach((offset, i) => {
+    const [title, category, priority, start_time, end_time] = spread[i % spread.length];
+    tasks.push({
+      id: sid(`task_spread_${i}`), title, description: '', category, priority,
+      date: getDateStr(-offset), start_time, end_time, status: offset < 0 ? 'completed' : 'pending'
+    });
+  });
+
   for (const t of tasks) {
     try {
       await db.prepare(`

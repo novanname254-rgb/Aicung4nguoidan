@@ -1,19 +1,19 @@
-const CACHE_NAME = 'lifecare-cache-v37';
+const CACHE_NAME = 'lifecare-cache-v38';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/css/style.css?v=20261130f',
-  '/js/i18n.js?v=20261130f',
-  '/js/i18n-auto.js?v=20261130f',
-  '/js/app.js?v=20261130f',
-  '/js/planning-ui.js?v=20261130f',
-  '/js/chat-forms.js?v=20261130f',
-  '/js/create-studio.js?v=20261130f',
-  '/js/ai-sessions.js?v=20261130f',
-  '/js/ai-bubble.js?v=20261130f',
-  '/js/onboarding.js?v=20261130f',
-  '/js/push-ui.js?v=20261130f',
-  '/js/tour.js?v=20261130f',
+  '/css/style.css?v=20261201a',
+  '/js/i18n.js?v=20261201a',
+  '/js/i18n-auto.js?v=20261201a',
+  '/js/app.js?v=20261201a',
+  '/js/planning-ui.js?v=20261201a',
+  '/js/chat-forms.js?v=20261201a',
+  '/js/create-studio.js?v=20261201a',
+  '/js/ai-sessions.js?v=20261201a',
+  '/js/ai-bubble.js?v=20261201a',
+  '/js/onboarding.js?v=20261201a',
+  '/js/push-ui.js?v=20261201a',
+  '/js/tour.js?v=20261201a',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
@@ -88,14 +88,15 @@ self.addEventListener('push', (event) => {
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'LifeCare', body: event.data ? event.data.text() : '' }; }
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
-      // App đang mở trên màn hình: thẻ nhắc trong app đã hiện, không báo trùng
-      if (!data.force && wins.some((w) => w.visibilityState === 'visible' && w.focused)) return;
+      // Mỗi lần nhận push đều PHẢI hiện thông báo: iPhone / Safari huỷ đăng ký nếu có push "im lặng".
+      // Nếu app đang mở trên màn hình thì chỉ không rung / kêu thêm (cùng tag nên không hiện hai thông báo).
+      const watching = wins.some((w) => w.visibilityState === 'visible' && w.focused);
       return self.registration.showNotification(data.title || 'LifeCare', {
         body: data.body || '',
         tag: data.tag || 'lifecare',
-        renotify: true,
-        icon: '/icons/icon-192.svg',
-        badge: '/icons/icon-192.svg',
+        renotify: !watching,
+        silent: watching,
+        icon: '/icons/apple-touch-icon.png', // nhiều máy không hiện được icon SVG trong thông báo
         data: { url: data.url || '/' }
       });
     })

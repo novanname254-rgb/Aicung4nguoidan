@@ -142,6 +142,14 @@ Muốn dùng nhiều hơn thì nâng Groq lên Dev Tier (trả phí).
 
 Biến môi trường: `GROQ_API_KEY` (bắt buộc để bật AI), `GROQ_MODEL` (mặc định `openai/gpt-oss-120b`), `APP_TIMEZONE` (mặc định `Asia/Ho_Chi_Minh`). Không có `GROQ_API_KEY` thì trợ lý dùng bộ luật trả lời cố định như trước.
 
+### Nhắc việc khi đã tắt app (Web Push)
+Cần đủ 3 phần:
+1. **Biến môi trường trên Vercel:** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (tạo bằng `npx web-push generate-vapid-keys`) và `CRON_SECRET`, rồi deploy lại.
+2. **Dịch vụ hẹn giờ bên ngoài** (VD cron-job.org), vì máy chủ serverless không tự chạy: gọi `GET https://<tên-miền>/api/push/tick` mỗi 5 phút, kèm header `Authorization: Bearer <CRON_SECRET>`. Cron của gói Vercel Hobby chỉ chạy một lần mỗi ngày nên không đủ. Kết quả đúng là HTTP 200 với `{"success":true,"sent":…,"failed":…,"devices":…}`. 401 là sai `CRON_SECRET`; `reason` báo VAPID key thiếu hoặc sai; `failed` lớn hơn 0 thì xem log Vercel.
+3. **Bật trên từng thiết bị:** đăng nhập (không dùng tài khoản khách) → Cài đặt → "Nhắc cả khi đã tắt app" → Bật → Gửi thử. Trên iPhone, phải "Thêm vào Màn hình chính" trước (iOS 16.4 trở lên).
+
+Chỉ những việc có giờ bắt đầu mới được nhắc, và không nhắc trong giờ yên tĩnh.
+
 ### Prerequisites
 - Node.js (v18+ recommended)
 
