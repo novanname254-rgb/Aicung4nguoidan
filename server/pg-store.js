@@ -7,7 +7,8 @@
  *   bản mã "enc:v1:..." (server/crypto-fields.js). Thêm hai cột: _seq (số thứ tự thay đổi) và _deleted.
  * - Mỗi lần lưu là MỘT giao dịch, chỉ ghi các dòng đã đổi. Giao dịch khoá hàng lc_meta trước, nên các lần ghi
  *   nối đuôi nhau và _seq tăng dần đúng thứ tự commit: instance khác chỉ cần đọc các dòng có _seq lớn hơn
- *   số nó đã thấy. Dòng bị xoá được đánh dấu _deleted (không xoá hẳn) để instance khác biết mà xoá theo.
+ *   số nó đã thấy. Dòng bị xoá thì xoá trắng mọi cột nội dung, chỉ giữ khoá + _seq + _deleted để instance khác
+ *   biết mà xoá theo.
  * - Dữ liệu tài khoản khách: bảng lc_guests, mỗi khách một khối mã hoá, tự hết hạn sau 24 giờ.
  */
 
@@ -82,6 +83,36 @@ class PostgresStore {
         }
         await c.query(`CREATE INDEX IF NOT EXISTS ${q(`${t}__seq_idx`)} ON ${q(t)} (_seq)`);
       }
+      // Mọi cột nội dung đang có trong Postgres, kể cả cột cũ mà bản code này không còn dùng:
+      // khi xoá một dòng phải xoá trắng hết các cột này.
+      this.contentColumns = Object.fromEntries(Object.keys(columns).map(t => [t, []]));
+      const r = await c.query(`SELECT table_name, column_name FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = ANY($1::text[])`, [Object.keys(columns)]);
+      for (const { table_name: t, column_name: col } of r.rows) {
+        if (col !== pkOf(t) && col !== '_seq' && col !== '_deleted') this.contentColumns[t].push(col);
+      }
+    });
+  }
+
+  /**
+   * Dọn nội dung còn sót ở các dòng đã xoá (bản cũ chỉ đánh dấu _deleted mà giữ nguyên nội dung).
+   * Chỉ khoá lc_meta khi thật sự có gì để dọn, để không chặn các lần ghi khác. Trả về số dòng đã dọn.
+   */
+  async eraseDeletedContent() {
+    const leftover = cols => `_deleted AND num_nonnulls(${cols.map(q).join(', ')}) > 0`;
+    const dirty = [];
+    for (const [t, cols] of Object.entries(this.contentColumns)) {
+      if (cols.length && (await this.pool.query(`SELECT 1 FROM ${q(t)} WHERE ${leftover(cols)} LIMIT 1`)).rowCount) dirty.push(t);
+    }
+    if (!dirty.length) return 0;
+    return this.tx(async c => {
+      await c.query('SELECT 1 FROM lc_meta WHERE id = 1 FOR UPDATE'); // xếp hàng cùng các lần ghi
+      let erased = 0;
+      for (const t of dirty) {
+        const cols = this.contentColumns[t];
+        erased += (await c.query(`UPDATE ${q(t)} SET ${cols.map(col => `${q(col)} = NULL`).join(', ')} WHERE ${leftover(cols)}`)).rowCount;
+      }
+      return erased;
     });
   }
 
@@ -167,7 +198,10 @@ class PostgresStore {
           }
         }
         if (deletes.length) {
-          await c.query(`UPDATE ${q(t)} SET _deleted = TRUE, _seq = $1 WHERE ${q(pk)} = ANY($2::text[])`, [seq, deletes.map(String)]);
+          // Xoá hẳn nội dung, không chỉ đánh dấu
+          const erase = this.contentColumns[t].map(col => `${q(col)} = NULL`);
+          await c.query(`UPDATE ${q(t)} SET ${[...erase, '_deleted = TRUE', '_seq = $1'].join(', ')}
+            WHERE ${q(pk)} = ANY($2::text[])`, [seq, deletes.map(String)]);
         }
       }
       return { seq, version };
