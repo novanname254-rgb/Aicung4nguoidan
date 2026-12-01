@@ -16,6 +16,7 @@ const { Pool } = require('pg');
 
 const q = name => `"${String(name).replace(/"/g, '""')}"`;
 const toText = v => (v === null || v === undefined ? null : String(v));
+const seqIndex = table => `${table}__seq_idx`;
 
 /** SSL: máy cục bộ thì không; dịch vụ online thì bật và kiểm tra chứng chỉ (DATABASE_SSL=no-verify để bỏ kiểm tra). */
 function sslOption(url) {
@@ -65,33 +66,64 @@ class PostgresStore {
     }
   }
 
-  /** Tạo bảng (hoặc thêm cột còn thiếu) theo cấu trúc SQLite hiện tại. columns: { bảng: [cột] }, pkOf(bảng) -> cột khoá. */
+  /**
+   * Tạo bảng, cột, chỉ mục còn thiếu theo cấu trúc SQLite hiện tại. columns: { bảng: [cột] }, pkOf(bảng) -> cột khoá.
+   * ALTER TABLE ... IF NOT EXISTS vẫn khoá độc quyền bảng dù cột đã có, và giữ khoá tới hết giao dịch: chặn mọi
+   * lệnh đọc / ghi khác và có thể gây deadlock. Vì vậy phải xem trước, chỉ chạy lệnh cho phần thật sự thiếu.
+   */
   async init(columns, pkOf) {
     this.columns = columns;
     this.pkOf = pkOf;
-    await this.tx(async c => {
-      // Nhiều instance khởi động cùng lúc: khoá để chỉ một instance tạo bảng
-      await c.query('SELECT pg_advisory_xact_lock(727274)');
-      await c.query(`CREATE TABLE IF NOT EXISTS lc_meta (id INT PRIMARY KEY, seq BIGINT NOT NULL, version_ts BIGINT NOT NULL, version TEXT NOT NULL)`);
-      await c.query(`INSERT INTO lc_meta (id, seq, version_ts, version) VALUES (1, 0, 0, '') ON CONFLICT (id) DO NOTHING`);
-      await c.query(`CREATE TABLE IF NOT EXISTS lc_guests (id TEXT PRIMARY KEY, version TEXT NOT NULL, expires_at BIGINT NOT NULL, blob TEXT NOT NULL)`);
-      for (const [t, cols] of Object.entries(columns)) {
-        const pk = pkOf(t);
-        await c.query(`CREATE TABLE IF NOT EXISTS ${q(t)} (${q(pk)} TEXT PRIMARY KEY, _seq BIGINT NOT NULL DEFAULT 0, _deleted BOOLEAN NOT NULL DEFAULT FALSE)`);
-        for (const col of cols) {
-          if (col !== pk) await c.query(`ALTER TABLE ${q(t)} ADD COLUMN IF NOT EXISTS ${q(col)} TEXT`);
-        }
-        await c.query(`CREATE INDEX IF NOT EXISTS ${q(`${t}__seq_idx`)} ON ${q(t)} (_seq)`);
-      }
-      // Mọi cột nội dung đang có trong Postgres, kể cả cột cũ mà bản code này không còn dùng:
-      // khi xoá một dòng phải xoá trắng hết các cột này.
-      this.contentColumns = Object.fromEntries(Object.keys(columns).map(t => [t, []]));
-      const r = await c.query(`SELECT table_name, column_name FROM information_schema.columns
-        WHERE table_schema = current_schema() AND table_name = ANY($1::text[])`, [Object.keys(columns)]);
-      for (const { table_name: t, column_name: col } of r.rows) {
-        if (col !== pkOf(t) && col !== '_seq' && col !== '_deleted') this.contentColumns[t].push(col);
-      }
-    });
+    let schema = await this.readSchema(this.pool);
+    if (this.missingSchema(schema).length) {
+      schema = await this.tx(async c => {
+        // Nhiều instance khởi động cùng lúc: khoá để chỉ một instance tạo bảng. Có khoá rồi phải xem lại,
+        // vì instance khác có thể vừa thêm xong.
+        await c.query('SELECT pg_advisory_xact_lock(727274)');
+        for (const statement of this.missingSchema(await this.readSchema(c))) await c.query(statement);
+        return this.readSchema(c);
+      });
+    }
+    // Mọi cột nội dung đang có trong Postgres, kể cả cột cũ mà bản code này không còn dùng:
+    // khi xoá một dòng phải xoá trắng hết các cột này.
+    this.contentColumns = Object.fromEntries(Object.keys(columns).map(t =>
+      [t, [...schema.relations.get(t)].filter(col => col !== pkOf(t) && col !== '_seq' && col !== '_deleted')]));
+  }
+
+  /**
+   * Những gì đang có trong Postgres: { relations: Map(tên bảng / chỉ mục -> Set(cột)), hasMeta: đã có hàng lc_meta }.
+   * Chỉ đọc danh mục hệ thống và lc_meta nên không phải chờ, cũng không chặn lệnh nào trên các bảng dữ liệu.
+   */
+  async readSchema(c) {
+    const tables = Object.keys(this.columns);
+    const { rows } = await c.query(`SELECT r.relname AS name, a.attname AS col FROM pg_catalog.pg_class r
+      JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+      LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
+      WHERE n.nspname = current_schema() AND r.relname = ANY($1::text[]) ORDER BY r.relname, a.attnum`,
+    [['lc_meta', 'lc_guests', ...tables, ...tables.map(seqIndex)]]);
+    const relations = new Map();
+    for (const { name, col } of rows) {
+      if (!relations.has(name)) relations.set(name, new Set());
+      relations.get(name).add(col);
+    }
+    const hasMeta = relations.has('lc_meta') && (await c.query('SELECT 1 FROM lc_meta WHERE id = 1')).rowCount > 0;
+    return { relations, hasMeta };
+  }
+
+  /** Các câu lệnh cần chạy để có đủ bảng, cột, chỉ mục. Mảng rỗng = đã đủ. */
+  missingSchema({ relations, hasMeta }) {
+    const out = [];
+    if (!relations.has('lc_meta')) out.push('CREATE TABLE IF NOT EXISTS lc_meta (id INT PRIMARY KEY, seq BIGINT NOT NULL, version_ts BIGINT NOT NULL, version TEXT NOT NULL)');
+    if (!hasMeta) out.push(`INSERT INTO lc_meta (id, seq, version_ts, version) VALUES (1, 0, 0, '') ON CONFLICT (id) DO NOTHING`);
+    if (!relations.has('lc_guests')) out.push('CREATE TABLE IF NOT EXISTS lc_guests (id TEXT PRIMARY KEY, version TEXT NOT NULL, expires_at BIGINT NOT NULL, blob TEXT NOT NULL)');
+    for (const [t, cols] of Object.entries(this.columns)) {
+      const pk = this.pkOf(t);
+      if (!relations.has(t)) out.push(`CREATE TABLE IF NOT EXISTS ${q(t)} (${q(pk)} TEXT PRIMARY KEY, _seq BIGINT NOT NULL DEFAULT 0, _deleted BOOLEAN NOT NULL DEFAULT FALSE)`);
+      const add = cols.filter(col => col !== pk && !relations.get(t)?.has(col));
+      if (add.length) out.push(`ALTER TABLE ${q(t)} ${add.map(col => `ADD COLUMN IF NOT EXISTS ${q(col)} TEXT`).join(', ')}`);
+      if (!relations.has(seqIndex(t))) out.push(`CREATE INDEX IF NOT EXISTS ${q(seqIndex(t))} ON ${q(t)} (_seq)`);
+    }
+    return out;
   }
 
   /**
