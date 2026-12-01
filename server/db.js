@@ -290,7 +290,7 @@ const state = {
   columns: {} // bảng -> danh sách cột hiện tại
 };
 
-const GUEST_TTL_MS = 24 * 60 * 60 * 1000;
+const GUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000; // dữ liệu khách giữ tối đa 7 ngày kể từ lúc tạo
 
 // ---------------------------------------------------------------- gộp thay đổi theo từng dòng
 // Mỗi bảng có khoá chính một cột. Gộp ba bên: base (bản trên Sheet mà instance này đã thấy),
@@ -375,7 +375,7 @@ const versionTs = v => Number(String(v || '').split('-')[0]) || 0;
 
 // Tài khoản khách (id bắt đầu "guest_") không bao giờ nằm trong dữ liệu chính trên Google Sheet / JSON.
 // Trên Google Sheet, dữ liệu khách chỉ được giữ TẠM (mã hoá nguyên khối) ở tab "_guests" để mọi
-// instance Vercel cùng thấy, và bị xoá khi khách đăng xuất hoặc sau 24 giờ.
+// instance Vercel cùng thấy, và bị xoá khi khách đăng xuất hoặc sau 7 ngày.
 const GUEST_FILTER = t => (t === 'users' ? "id NOT LIKE 'guest\\_%' ESCAPE '\\'" : "user_id NOT LIKE 'guest\\_%' ESCAPE '\\'");
 const GUEST_ONLY = t => (t === 'users' ? "id LIKE 'guest\\_%' ESCAPE '\\'" : "user_id LIKE 'guest\\_%' ESCAPE '\\'");
 
@@ -511,6 +511,27 @@ async function dumpGuest(gid) {
   return out;
 }
 
+/** Dữ liệu của mọi khách trong bộ nhớ, đọc một lượt mỗi bảng (nhanh hơn nhiều so với đọc từng khách). */
+async function dumpAllGuests() {
+  const out = new Map();
+  for (const t of TABLES) {
+    const rs = await client.execute(`SELECT * FROM ${t} WHERE ${GUEST_ONLY(t)} ORDER BY rowid`);
+    for (const row of rs.rows) {
+      const r = { ...row };
+      const gid = t === 'users' ? r.id : r.user_id;
+      if (!out.has(gid)) out.set(gid, {});
+      (out.get(gid)[t] ||= []).push(r);
+    }
+  }
+  return out;
+}
+
+/** Các khách có thay đổi cần lưu. Chỉ để lọc: trước khi ghi phải dumpGuest lại để lấy dữ liệu mới nhất. */
+async function changedGuestIds(ids) {
+  const all = await dumpAllGuests();
+  return ids.filter(gid => !state.guestBase[gid] || hasChanges(state.guestBase[gid], guestPlain(all.get(gid))));
+}
+
 async function removeGuestLocally(gid) {
   await client.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [gid] }); // xoá dây chuyền mọi bảng con
   delete state.guestVersions[gid];
@@ -561,10 +582,9 @@ async function persistGuests(remote) {
   const remoteById = new Map((remote.guests || []).map(g => [g.id, g]));
   const upserts = [];
   const bases = {};
-  for (const gid of ids) {
+  for (const gid of await changedGuestIds(ids)) {
     const ours = guestPlain(await dumpGuest(gid));
     const base = state.guestBase[gid];
-    if (base && !hasChanges(base, ours)) continue;
     const r = remoteById.get(gid);
     let target = ours;
     if (state.guestVersions[gid] && !r) {
@@ -693,10 +713,9 @@ async function applyRemoteRowsPg(remote, skip = null) {
 async function syncGuestsPg() {
   const remote = await store.listGuests();
   const remoteIds = new Set(remote.map(g => g.id));
-  for (const g of remote) {
-    if (state.guestVersions[g.id] === g.version) continue;
-    const full = await store.getGuest(g.id);
-    if (full) await loadGuest(full);
+  const stale = remote.filter(g => state.guestVersions[g.id] !== g.version).map(g => g.id);
+  for (let i = 0; i < stale.length; i += 50) {
+    for (const full of await store.getGuests(stale.slice(i, i + 50))) await loadGuest(full);
   }
   for (const gid of await localGuestIds()) {
     if (!remoteIds.has(gid) && state.guestVersions[gid]) await removeGuestLocally(gid);
@@ -716,10 +735,9 @@ async function syncPg() {
 
 async function persistGuestsPg() {
   const ids = await localGuestIds();
-  for (const gid of ids) {
+  for (const gid of await changedGuestIds(ids)) {
     const ours = guestPlain(await dumpGuest(gid));
     const base = state.guestBase[gid];
-    if (base && !hasChanges(base, ours)) continue;
     let target = ours;
     const saved = await store.saveGuest(gid, async current => {
       if (!current && state.guestVersions[gid]) return null; // đã đăng xuất / hết hạn ở nơi khác
@@ -931,5 +949,6 @@ module.exports = {
   initDatabase,
   hashPassword,
   verifyPassword,
+  GUEST_TTL_MS,
   TABLES
 };

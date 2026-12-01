@@ -53,7 +53,7 @@ class JsonFileStore {
 const SHEETS_API = process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com/v4/spreadsheets'; // ghi đè chỉ để kiểm thử
 const META_TAB = '_meta';
 // Tab lưu TẠM dữ liệu tài khoản khách: mỗi khách một dòng [guest_id, version, expires_at, khối mã hoá...].
-// Dòng bị xoá khi khách đăng xuất hoặc hết hạn (24 giờ). Khối mã hoá được chia nhỏ vì mỗi ô tối đa 50.000 ký tự.
+// Dòng bị xoá khi khách đăng xuất hoặc hết hạn (7 ngày). Khối mã hoá được chia nhỏ vì mỗi ô tối đa 50.000 ký tự.
 const GUEST_TAB = '_guests';
 const CELL_CHUNK = 45000;
 const LOCK_TTL_MS = 20000;   // khoá ghi tự hết hạn sau 20 giây

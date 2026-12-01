@@ -9,7 +9,7 @@
  *   nối đuôi nhau và _seq tăng dần đúng thứ tự commit: instance khác chỉ cần đọc các dòng có _seq lớn hơn
  *   số nó đã thấy. Dòng bị xoá thì xoá trắng mọi cột nội dung, chỉ giữ khoá + _seq + _deleted để instance khác
  *   biết mà xoá theo.
- * - Dữ liệu tài khoản khách: bảng lc_guests, mỗi khách một khối mã hoá, tự hết hạn sau 24 giờ.
+ * - Dữ liệu tài khoản khách: bảng lc_guests, mỗi khách một khối mã hoá, tự hết hạn sau 7 ngày.
  */
 
 const { Pool } = require('pg');
@@ -270,9 +270,9 @@ class PostgresStore {
     return r.rows.map(g => ({ id: g.id, version: g.version, expires_at: Number(g.expires_at) }));
   }
 
-  async getGuest(id) {
-    const r = await this.pool.query('SELECT id, version, expires_at, blob FROM lc_guests WHERE id = $1', [id]);
-    return r.rows[0] ? { ...r.rows[0], expires_at: Number(r.rows[0].expires_at) } : null;
+  async getGuests(ids) {
+    const r = await this.pool.query('SELECT id, version, expires_at, blob FROM lc_guests WHERE id = ANY($1::text[])', [ids]);
+    return r.rows.map(g => ({ ...g, expires_at: Number(g.expires_at) }));
   }
 
   /**

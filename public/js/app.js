@@ -69,6 +69,7 @@ function applyLanguage(lang) {
     renderSubtabs(AppState.activeView);
   }
   updateThemeIcons();
+  if (AppState.user && AppState.user.is_guest) updateUserUI(); // nhãn khách và số ngày còn lại
 
   // Chữ chưa gắn data-i18n (giao diện mới, thông báo, dữ liệu mẫu) đi qua từ điển tự động
   if (window.I18nAuto) window.I18nAuto.refresh();
@@ -141,14 +142,16 @@ async function apiRequest(endpoint, options = {}) {
         await new Promise(r => setTimeout(r, 1200));
         return apiRequest(endpoint, { ...options, _retried: true });
       }
-      if (res.status === 401 && AppState.token) {
-        const wasGuest = AppState.user && AppState.user.is_guest;
+      // Đăng nhập sai mật khẩu cũng là 401: không được làm mất phiên đang dùng (VD khách thử đăng nhập).
+      if (res.status === 401 && AppState.token && endpoint !== '/api/auth/login') {
+        // Vừa mở app thì chưa có AppState.user: dựa vào dấu đã ghi lúc bắt đầu phiên khách.
+        const wasGuest = AppState.user ? AppState.user.is_guest : localStorage.getItem('lifecare_guest') === '1';
         AppState.token = '';
         AppState.user = null;
         localStorage.removeItem('lifecare_token');
         updateUserUI();
         showAuthModal(true);
-        if (wasGuest) showToast(L('Phiên khách đã kết thúc. Dữ liệu khách không được lưu lại.', 'Guest session ended; guest data was not kept.'), 'error');
+        if (wasGuest) showToast(L('Phiên khách đã kết thúc (tối đa 7 ngày) và dữ liệu khách đã bị xoá. Hãy đăng ký để dữ liệu được lưu lâu dài.', 'Your guest session has ended (7 days at most) and its data was deleted. Register to keep your data.'), 'error');
       }
       const err = new Error(data.message || 'Request failed');
       err.status = res.status;
@@ -453,10 +456,11 @@ function updateUserUI() {
   const badge = document.getElementById('guestBadge');
   if (badge) badge.hidden = !(AppState.user && AppState.user.is_guest);
   toggleGuestTip(false);
+  renderGuestInfo();
   if (!AppState.user) return;
   document.getElementById('sidebarUserName').innerText = AppState.user.full_name;
   document.getElementById('sidebarUserEmail').innerText = AppState.user.is_guest
-    ? L('Tài khoản khách · không lưu', 'Guest · not saved')
+    ? `${guestCode()} · ${guestLeftText()}` // dòng trên đã ghi "Khách"
     : AppState.user.email;
   const menuName = document.getElementById('menuUserName');
   if (menuName) menuName.innerText = AppState.user.full_name;
@@ -465,6 +469,46 @@ function updateUserUI() {
   // Chưa có ảnh đại diện: dùng ảnh mặc định như trước
   const src = AppState.user.avatar || DEFAULT_AVATAR;
   ['sidebarAvatar', 'headerAvatar'].forEach(id => { const img = document.getElementById(id); if (img) img.src = src; });
+}
+
+/** Mã ngắn để phân biệt khách giữa các thiết bị (mỗi phiên khách có mã ngẫu nhiên riêng). */
+const guestCode = () => '#' + String(AppState.user.id).replace('guest_', '').slice(0, 4).toUpperCase();
+
+function guestDaysLeft() {
+  const ms = Number(AppState.user.guest_expires_at) - Date.now();
+  return Math.max(0, Math.ceil(ms / 86400000));
+}
+
+function guestLeftText() {
+  const n = guestDaysLeft();
+  if (n <= 1) return L('còn chưa tới 1 ngày', 'less than 1 day left');
+  return L(`còn ${n} ngày`, `${n} days left`);
+}
+
+const guestLabel = () => L(`Khách ${guestCode()} · ${guestLeftText()}`, `Guest ${guestCode()} · ${guestLeftText()}`);
+
+/** Đã ẩn lời khuyên: ẩn luôn đến khi còn 2 ngày, từ đó mỗi ngày nhắc lại một lần. */
+const guestNoticeKey = () => `${AppState.user.id}:${guestDaysLeft() <= 2 ? todayLocal() : 'early'}`;
+
+/** Thông tin tài khoản khách: ô giải thích ở badge và dòng khuyên đăng ký ở trang Hôm nay. */
+function renderGuestInfo() {
+  const notice = document.getElementById('guestNotice');
+  if (!notice) return;
+  if (!(AppState.user && AppState.user.is_guest)) { notice.hidden = true; return; }
+  const at = new Date(Number(AppState.user.guest_expires_at));
+  const two = n => String(n).padStart(2, '0');
+  const end = `${two(at.getHours())}:${two(at.getMinutes())} ${two(at.getDate())}/${two(at.getMonth() + 1)}`;
+  document.getElementById('guestTipTitle').textContent = guestLabel();
+  document.getElementById('guestTipText').textContent = L(
+    `Dữ liệu được lưu tạm đến ${end}, chỉ dùng được trên thiết bị này và bị xoá khi đăng xuất. Đăng ký để giữ lại dữ liệu này.`,
+    `Your data is kept until ${end}, works only on this device and is deleted when you sign out. Register to keep it.`);
+  document.getElementById('guestNoticeText').textContent = L(
+    `💡 Bạn đang dùng tài khoản khách (${guestLeftText()}). Nên đăng ký để giữ lại dữ liệu này, hoặc đăng nhập nếu đã có tài khoản.`,
+    `💡 You’re using a guest account (${guestLeftText()}). Register to keep this data, or sign in if you already have an account.`);
+  notice.classList.toggle('urgent', guestDaysLeft() <= 2);
+  let dismissed = null;
+  try { dismissed = localStorage.getItem('lifecare_guest_notice'); } catch (e) { /* bỏ qua */ }
+  notice.hidden = dismissed === guestNoticeKey();
 }
 
 /** Badge "Khách" trên thanh đầu trang: rê chuột / bấm để xem giải thích. */
@@ -511,7 +555,7 @@ function bindAuthEvents() {
           body: JSON.stringify({ sample_data: document.getElementById('guestSampleData').checked })
         });
         onSignedIn(res.user, res.token);
-        showToast(L('Đang dùng tài khoản khách. Dữ liệu sẽ không được lưu.', 'Guest mode: nothing will be saved.'));
+        showToast(L('Đang dùng tài khoản khách. Dữ liệu được lưu tạm 7 ngày, hãy đăng ký để lưu lâu dài.', 'Guest mode: your data is kept for 7 days. Register to keep it for good.'));
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
@@ -520,10 +564,17 @@ function bindAuthEvents() {
     });
   }
   bindGuestBadge();
-  document.getElementById('guestRegisterBtn')?.addEventListener('click', () => {
+  const openAuth = linkId => {
     toggleGuestTip(false);
     showAuthModal(true);
-    document.getElementById('showRegisterLink').click();
+    document.getElementById(linkId).click();
+  };
+  document.getElementById('guestRegisterBtn')?.addEventListener('click', () => openAuth('showRegisterLink'));
+  document.getElementById('guestNoticeRegister')?.addEventListener('click', () => openAuth('showRegisterLink'));
+  document.getElementById('guestNoticeLogin')?.addEventListener('click', () => openAuth('showLoginLink'));
+  document.getElementById('guestNoticeClose')?.addEventListener('click', () => {
+    try { localStorage.setItem('lifecare_guest_notice', guestNoticeKey()); } catch (e) { /* bỏ qua */ }
+    document.getElementById('guestNotice').hidden = true;
   });
   const modal = document.getElementById('authModal');
   const loginForm = document.getElementById('loginForm');
@@ -567,6 +618,10 @@ function bindAuthEvents() {
 
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    // Đăng nhập tài khoản có sẵn sẽ xoá dữ liệu khách: phải hỏi trước.
+    if (AppState.user && AppState.user.is_guest && !confirm(L(
+      'Đăng nhập sẽ xoá toàn bộ dữ liệu khách hiện tại. Muốn giữ dữ liệu này, hãy bấm Huỷ rồi đăng ký tài khoản mới. Vẫn đăng nhập?',
+      'Signing in deletes all current guest data. To keep it, press Cancel and register a new account. Sign in anyway?'))) return;
     try {
       const email = document.getElementById('loginEmail').value;
       const password = document.getElementById('loginPassword').value;
@@ -654,6 +709,8 @@ function onSignedIn(user, token) {
   AppState.dataVersion = AppState.dataVersion || null;
   AppState.token = token;
   localStorage.setItem('lifecare_token', token);
+  if (user.is_guest) localStorage.setItem('lifecare_guest', '1');
+  else localStorage.removeItem('lifecare_guest');
   AppState.user = user;
   updateUserUI();
   showAuthModal(false);
@@ -692,6 +749,10 @@ function showAuthModal(show) {
   // Chỉ cho đóng khi đã có phiên (đăng nhập hoặc khách); lần đầu phải chọn một cách sử dụng.
   const closeBtn = document.getElementById('authModalClose');
   if (closeBtn) closeBtn.style.display = AppState.user ? '' : 'none';
+  // Đang là khách: không cho tạo thêm khách mới (sẽ mất đường vào dữ liệu khách hiện tại).
+  const isGuest = !!(AppState.user && AppState.user.is_guest);
+  document.getElementById('guestStart').hidden = isGuest;
+  document.getElementById('guestLoginWarn').hidden = !isGuest;
   if (show) modal.classList.add('active');
   else modal.classList.remove('active');
 }
@@ -700,6 +761,7 @@ function showAuthModal(show) {
 // 2. MAIN DASHBOARD CONTROLLER
 // ==========================================
 async function loadDashboard() {
+  renderGuestInfo(); // cập nhật số ngày còn lại của khách
   const container = document.getElementById('dashTodayTasksList');
   container.innerHTML = `<div style="text-align: center; padding: 24px; color: var(--text-muted);">⌛ Đang tải dữ liệu...</div>`;
 

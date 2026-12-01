@@ -10,7 +10,7 @@ const Series = require('./server/series');
 const Routine = require('./server/routine');
 const Remind = require('./server/reminders');
 const { JOB_TEMPLATES } = require('./server/templates');
-const { ensureDemoUser, createGuestUser, isGuestId, createSession, getUserFromSession, deleteSession } = require('./server/auth');
+const { ensureDemoUser, createGuestUser, isGuestId, guestExpiresAt, createSession, getUserFromSession, deleteSession } = require('./server/auth');
 const { checkCrisisOrEmergency, generateAIWellnessReply, analyzeScheduleBalance, buildWeeklyReportData } = require('./server/ai-engine');
 const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require('./server/llm-assistant');
 const { checkGoal } = require('./server/goal-check');
@@ -118,7 +118,7 @@ async function getAuthUser(req) {
     }
   }
   if (user) req._authUserId = user.id; // để gửi kèm phiên bản dữ liệu trong phản hồi
-  return user ? { ...user, is_guest: isGuestId(user.id) } : null;
+  return user ? { ...user, is_guest: isGuestId(user.id), guest_expires_at: guestExpiresAt(user) } : null;
 }
 
 // Múi giờ của người dùng: trình duyệt gửi header X-Timezone (VD Asia/Ho_Chi_Minh).
@@ -388,14 +388,14 @@ async function routeRequest(req, res) {
         });
       }
 
-      // POST /api/auth/guest – tài khoản khách: dùng ngay, KHÔNG lưu dữ liệu (xem server/auth.js)
+      // POST /api/auth/guest – tài khoản khách: dùng ngay, dữ liệu lưu tạm 7 ngày (xem server/auth.js)
       if (pathname === '/api/auth/guest' && method === 'POST') {
         const body = await parseBody(req);
         const guestId = await createGuestUser({ withSampleData: body.sample_data !== false, lang });
         const { token } = await createSession(guestId);
         req._authUserId = guestId;
         const user = await db.prepare('SELECT id, email, full_name, avatar, dob, gender, personal_goals, psych_profile, created_at FROM users WHERE id = ?').get(guestId);
-        return sendJSON(res, 201, { success: true, message: 'Đang dùng tài khoản khách. Dữ liệu sẽ không được lưu.', token, user: { ...user, is_guest: true } });
+        return sendJSON(res, 201, { success: true, message: 'Đang dùng tài khoản khách. Dữ liệu được lưu tạm 7 ngày.', token, user: { ...user, is_guest: true, guest_expires_at: guestExpiresAt(user) } });
       }
 
       // POST /api/auth/logout
