@@ -783,7 +783,8 @@ function renderBodyMind(dash) {
     setBar('bmStressBar', 0);
   }
 
-  document.getElementById('dashMoodValue').innerText = m ? `${m.emoji || ''} ${tr(m.mood)}`.trim() : t('pendingCheckin');
+  const moodValue = document.getElementById('dashMoodValue');
+  if (m) moodValue.innerHTML = MoodUI.label(m.mood, 22); else moodValue.innerText = t('pendingCheckin');
 
   if (dash.taskStats && dash.taskStats.completionRate > 0) score += Math.round(dash.taskStats.completionRate * 0.15);
   score = Math.max(20, Math.min(100, Math.round(score)));
@@ -866,13 +867,12 @@ function bindProactiveBanner() {
   document.getElementById('rapidCheckinForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const moodSelect = document.getElementById('rapidMood');
-      const mood = moodSelect.value;
+      const mood = document.querySelector('input[name="rapidMood"]:checked').value;
       const sleep_duration = parseFloat(document.getElementById('rapidSleep').value);
       const stress_level = parseInt(document.getElementById('rapidStress').value);
       const energy_level = parseInt(document.getElementById('rapidEnergy').value);
       const motivation_level = parseInt(document.getElementById('rapidMotivation').value);
-      const emoji = moodSelect.options[moodSelect.selectedIndex].text.split(' ')[0];
+      const emoji = MoodUI.EMOJI[mood];
 
       await apiRequest('/api/checkin/quick', {
         method: 'POST',
@@ -894,7 +894,7 @@ function bindProactiveBanner() {
 
       // AI so sánh với tâm lý nền rồi điều chỉnh nhẹ lịch hôm nay
       if (document.getElementById('rapidAiAdjust').checked) {
-        const moodText = moodSelect.options[moodSelect.selectedIndex].text;
+        const moodText = MoodUI.name(mood);
         sendAiMessage(
           L(`Kiểm tra trạng thái hôm nay: tâm trạng ${moodText}, ngủ khoảng ${sleep_duration} giờ, áp lực ${stress_level}/5, năng lượng ${energy_level}/5, ý chí/động lực ${motivation_level}/5. Hãy xem lịch hôm nay và điều chỉnh nhẹ nếu cần.`,
             `Today's check-in: mood ${moodText}, slept about ${sleep_duration} hours, pressure ${stress_level}/5, energy ${energy_level}/5, willpower/motivation ${motivation_level}/5. Please review today's plan and adjust it gently if needed.`),
@@ -1236,7 +1236,7 @@ async function loadPhysicalHealth() {
         <dl class="history-stats">
           <div><dt>${L('Ngủ', 'Sleep')}</dt><dd>${r.sleep_duration ? r.sleep_duration + L(' giờ', 'h') : '--'} <small>${tr(r.sleep_quality || 'Good')}</small></dd></div>
           <div><dt>${L('Nước', 'Water')}</dt><dd>${r.water_ml ? r.water_ml + ' ml' : '--'}</dd></div>
-          <div><dt>${L('Năng lượng', 'Energy')}</dt><dd>${r.energy_level || '--'}/5</dd></div>
+          ${MoodUI.stat(L('Năng lượng', 'Energy'), r.energy_level)}
         </dl>
         ${r.exercise_type ? `<div style="font-size: 0.8rem; color: var(--text-heading); margin-top: 4px;">🏃 ${L('Vận động', 'Activity')}: <strong>${escapeHTML(r.exercise_type)}</strong> (${r.exercise_duration || 0} ${L('phút', 'min')})</div>` : ''}
         ${r.meals_summary ? `<div style="font-size: 0.8rem; color: var(--text-heading); margin-top: 4px;">🥗 ${L('Dự kiến bữa ăn', 'Planned meals')}: ${escapeHTML(r.meals_summary)}</div>` : ''}
@@ -1252,44 +1252,62 @@ async function loadPhysicalHealth() {
 // ==========================================
 // 5. MENTAL HEALTH & EMOTIONAL WELLNESS
 // ==========================================
-function bindMoodEvents() {
-  document.querySelectorAll('#moodPickerGrid .mood-option-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#moodPickerGrid .mood-option-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('selectedMood').value = btn.getAttribute('data-mood');
-      document.getElementById('selectedEmoji').value = btn.getAttribute('data-emoji');
-    });
-  });
+// Phiếu cảm xúc không chọn sẵn câu trả lời nào. Đã ghi hôm nay thì điền lại dữ liệu đó;
+// trường người dùng đang sửa (moodTouched) không bị ghi đè khi trang tải lại.
+const MOOD_SCORES = { surveyStress: 'stress_level', surveyAnxiety: 'anxiety_score', surveyMotivation: 'motivation_level', surveyConnected: 'connected_score', surveyRelaxed: 'relaxed_score' };
+const moodTouched = new Set();
+let moodFormUser = null;
 
-  document.getElementById('moodCheckinForm').addEventListener('submit', async (e) => {
+function fillMoodForm(records) {
+  const form = document.getElementById('moodCheckinForm');
+  const userId = AppState.user ? AppState.user.id : null;
+  if (moodFormUser !== userId) { moodTouched.clear(); moodFormUser = userId; } // đổi tài khoản: không giữ câu trả lời của người trước
+  const record = records.find(r => r.checkin_date === todayLocal()) || {};
+  const pick = (name, value) => {
+    if (moodTouched.has(name)) return;
+    form.querySelectorAll(`input[name="${name}"]`).forEach(i => { i.checked = value != null && i.value === String(value); });
+  };
+  pick('mood', record.mood);
+  Object.entries(MOOD_SCORES).forEach(([name, key]) => pick(name, record[key]));
+  if (!moodTouched.has('journal')) document.getElementById('moodJournalEntry').value = record.journal_entry || '';
+}
+
+function bindMoodEvents() {
+  const form = document.getElementById('moodCheckinForm');
+  MoodUI.bindScales(form, name => moodTouched.add(name));
+  document.getElementById('moodPickerGrid').addEventListener('change', () => moodTouched.add('mood'));
+  document.getElementById('moodJournalEntry').addEventListener('input', () => moodTouched.add('journal'));
+
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const mood = form.querySelector('input[name="mood"]:checked')?.value;
+    if (!mood) {
+      showToast(L('Hãy chọn một cảm xúc.', 'Please choose a mood.'), 'error');
+      form.querySelector('input[name="mood"]').focus();
+      return;
+    }
     try {
-      const mood = document.getElementById('selectedMood').value;
-      const emoji = document.getElementById('selectedEmoji').value;
-      const stress_level = parseInt(document.getElementById('surveyStress').value);
-      const anxiety_score = parseInt(document.getElementById('surveyAnxiety').value);
-      const motivation_level = parseInt(document.getElementById('surveyMotivation').value);
-      const connected_score = parseInt(document.getElementById('surveyConnected').value);
-      const relaxed_score = parseInt(document.getElementById('surveyRelaxed').value);
-      // Form không có ô "moodNotes" riêng: dùng nội dung nhật ký làm ghi chú cảm xúc.
-      const journal_entry = (document.getElementById('moodJournalEntry')?.value || '').trim();
-      const emotional_notes = (document.getElementById('moodNotes')?.value || '').trim() || journal_entry;
+      const emoji = MoodUI.EMOJI[mood];
+      // undefined = chưa đụng tới (máy chủ giữ giá trị cũ); null = người dùng chủ động bỏ trống
+      const scoreOf = name => {
+        const checked = form.querySelector(`input[name="${name}"]:checked`);
+        return checked ? Number(checked.value) : (moodTouched.has(name) ? null : undefined);
+      };
+      const scores = Object.fromEntries(Object.entries(MOOD_SCORES).map(([name, key]) => [key, scoreOf(name)]));
+      // Form không có ô ghi chú riêng: dùng nội dung nhật ký làm ghi chú cảm xúc.
+      const journal_entry = moodTouched.has('journal') ? document.getElementById('moodJournalEntry').value.trim() : undefined;
 
       const res = await apiRequest('/api/mood', {
         method: 'POST',
         body: JSON.stringify({
           mood,
           emoji,
-          stress_level,
-          anxiety_score,
-          motivation_level,
-          connected_score,
-          relaxed_score,
-          emotional_notes,
+          ...scores,
+          emotional_notes: journal_entry,
           journal_entry
         })
       });
+      moodTouched.clear();
 
       showToast(res.message);
       if (res.supportiveMessage) {
@@ -1312,6 +1330,8 @@ async function loadMentalHealth() {
 
     // Render Mood Calendar
     renderMoodCalendar(records);
+    MoodUI.renderTrend(records);
+    fillMoodForm(records);
 
     if (records.length === 0) {
       container.innerHTML = `<p style="color: var(--text-muted); font-size: 0.88rem;">Chưa có bản ghi cảm xúc nào.</p>`;
@@ -1322,12 +1342,12 @@ async function loadMentalHealth() {
       <div class="history-item">
         <div class="history-head">
           <span>${(typeof fmtDMY === 'function' ? fmtDMY(m.checkin_date) : m.checkin_date)}</span>
-          <span class="history-tag mind">${m.emoji || ''} ${tr(m.mood)}</span>
+          <span class="history-tag mind">${MoodUI.label(m.mood)}</span>
         </div>
         <dl class="history-stats">
-          <div><dt>${L('Căng thẳng', 'Stress')}</dt><dd>${m.stress_level || '--'}/5</dd></div>
-          <div><dt>${L('Động lực', 'Motivation')}</dt><dd>${m.motivation_level || '--'}/5</dd></div>
-          <div><dt>${L('Kết nối', 'Connection')}</dt><dd>${m.connected_score || '--'}/5</dd></div>
+          ${MoodUI.stat(L('Căng thẳng', 'Stress'), m.stress_level)}
+          ${MoodUI.stat(L('Động lực', 'Motivation'), m.motivation_level)}
+          ${MoodUI.stat(L('Kết nối', 'Connection'), m.connected_score)}
         </dl>
         ${m.journal_entry || m.emotional_notes ? `<blockquote class="history-quote">${escapeHTML(m.journal_entry || m.emotional_notes)}</blockquote>` : ''}
       </div>
@@ -1358,9 +1378,9 @@ function renderMoodCalendar(records) {
     const dayRecord = moodMap.get(dateStr);
     const dayLabel = dateStr.substring(8);
     html += `
-      <div class="mood-cal-cell" title="${dateStr}: ${dayRecord ? tr(dayRecord.mood) : L('Chưa ghi', 'Not logged')}">
+      <div class="mood-cal-cell" title="${dateStr}: ${dayRecord ? escapeHTML(MoodUI.name(dayRecord.mood)) : L('Chưa ghi', 'Not logged')}">
         <span class="date-num">${dayLabel}</span>
-        <span class="mood-icon">${dayRecord ? dayRecord.emoji : '⚪'}</span>
+        <span class="mood-icon">${dayRecord ? MoodUI.face(dayRecord.mood, 26) : '<i class="mood-none"></i>'}</span>
       </div>
     `;
   });
@@ -1400,7 +1420,7 @@ async function loadTimeline(range = '30days') {
           <div class="timeline-card history-item">
             <div class="history-head">
               <span>${(typeof fmtDMY === 'function' ? fmtDMY(item.date) : item.date)}</span>
-              ${m ? `<span class="history-tag mind">${m.emoji || ''} ${tr(m.mood)}</span>` : ''}
+              ${m ? `<span class="history-tag mind">${MoodUI.label(m.mood)}</span>` : ''}
             </div>
             <div class="tl-cols">
               <div class="tl-col body">
@@ -1414,9 +1434,9 @@ async function loadTimeline(range = '30days') {
               <div class="tl-col mind">
                 <p class="tl-label">${L('Tâm', 'Mind')}</p>
                 ${m ? `<dl class="history-stats">
-                  <div><dt>${L('Căng thẳng', 'Stress')}</dt><dd>${m.stress_level || '--'}/5</dd></div>
-                  <div><dt>${L('Động lực', 'Motivation')}</dt><dd>${m.motivation_level || '--'}/5</dd></div>
-                  <div><dt>${L('Thư thái', 'Relaxed')}</dt><dd>${m.relaxed_score || '--'}/5</dd></div>
+                  ${MoodUI.stat(L('Căng thẳng', 'Stress'), m.stress_level)}
+                  ${MoodUI.stat(L('Động lực', 'Motivation'), m.motivation_level)}
+                  ${MoodUI.stat(L('Thư thái', 'Relaxed'), m.relaxed_score)}
                 </dl>` : `<p class="tl-empty">${L('Chưa ghi cảm xúc', 'No mood log')}</p>`}
               </div>
             </div>

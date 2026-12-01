@@ -1032,7 +1032,18 @@ async function routeRequest(req, res) {
         }
 
         const date = P.isRealDate(checkin_date) ? checkin_date : P.localNow(tz).date;
-        const existing = await db.prepare('SELECT id FROM mood_checkins WHERE user_id = ? AND checkin_date = ?').get(user.id, date);
+        const existing = await db.prepare('SELECT * FROM mood_checkins WHERE user_id = ? AND checkin_date = ?').get(user.id, date);
+        // Không gửi trường nào thì giữ giá trị cũ của trường đó; gửi null / rỗng là bỏ trống. Điểm phải từ 1 đến 5.
+        const keep = (key, value) => (value === undefined ? (existing && existing[key]) || null : value || null);
+        const score = (key, value) => {
+          const n = Number(value);
+          return keep(key, value === undefined ? undefined : (Number.isInteger(n) && n >= 1 && n <= 5 ? n : null));
+        };
+        const scores = [
+          score('stress_level', stress_level), score('motivation_level', motivation_level), score('connected_score', connected_score),
+          score('relaxed_score', relaxed_score), score('anxiety_score', anxiety_score)
+        ];
+        const notes = [keep('emotional_notes', emotional_notes), keep('journal_entry', journal_entry)];
 
         let id = existing ? existing.id : ('mood_' + crypto.randomUUID());
         const now = new Date().toISOString();
@@ -1043,18 +1054,14 @@ async function routeRequest(req, res) {
             SET mood = ?, emoji = ?, stress_level = ?, motivation_level = ?, connected_score = ?, relaxed_score = ?, anxiety_score = ?, emotional_notes = ?, journal_entry = ?
             WHERE id = ? AND user_id = ?
           `).run(
-            mood, emoji || null, stress_level || null, motivation_level || null,
-            connected_score || null, relaxed_score || null, anxiety_score || null,
-            emotional_notes || null, journal_entry || null, id, user.id
+            mood, emoji || null, ...scores, ...notes, id, user.id
           );
         } else {
           await db.prepare(`
             INSERT INTO mood_checkins (id, user_id, checkin_date, mood, emoji, stress_level, motivation_level, connected_score, relaxed_score, anxiety_score, emotional_notes, journal_entry, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).run(
-            id, user.id, date, mood, emoji || null, stress_level || null, motivation_level || null,
-            connected_score || null, relaxed_score || null, anxiety_score || null,
-            emotional_notes || null, journal_entry || null, now
+            id, user.id, date, mood, emoji || null, ...scores, ...notes, now
           );
         }
 
