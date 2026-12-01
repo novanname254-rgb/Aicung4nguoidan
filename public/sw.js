@@ -1,21 +1,21 @@
-const CACHE_NAME = 'lifecare-cache-v41';
+const CACHE_NAME = 'lifecare-cache-v42';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/css/style.css?v=20261201d',
-  '/js/i18n.js?v=20261201d',
-  '/js/i18n-auto.js?v=20261201d',
-  '/js/mood-ui.js?v=20261201d',
-  '/js/wellbeing.js?v=20261201d',
-  '/js/app.js?v=20261201d',
-  '/js/planning-ui.js?v=20261201d',
-  '/js/chat-forms.js?v=20261201d',
-  '/js/create-studio.js?v=20261201d',
-  '/js/ai-sessions.js?v=20261201d',
-  '/js/ai-bubble.js?v=20261201d',
-  '/js/onboarding.js?v=20261201d',
-  '/js/push-ui.js?v=20261201d',
-  '/js/tour.js?v=20261201d',
+  '/css/style.css?v=20261201e',
+  '/js/i18n.js?v=20261201e',
+  '/js/i18n-auto.js?v=20261201e',
+  '/js/mood-ui.js?v=20261201e',
+  '/js/wellbeing.js?v=20261201e',
+  '/js/app.js?v=20261201e',
+  '/js/planning-ui.js?v=20261201e',
+  '/js/chat-forms.js?v=20261201e',
+  '/js/create-studio.js?v=20261201e',
+  '/js/ai-sessions.js?v=20261201e',
+  '/js/ai-bubble.js?v=20261201e',
+  '/js/onboarding.js?v=20261201e',
+  '/js/push-ui.js?v=20261201e',
+  '/js/tour.js?v=20261201e',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
@@ -75,11 +75,15 @@ self.addEventListener('fetch', (event) => {
 // Bấm vào thông báo nhắc việc: mở lại (hoặc đưa lên trước) cửa sổ ứng dụng
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
       const win = wins.find((w) => 'focus' in w);
-      if (win) return win.focus();
-      return self.clients.openWindow('/');
+      if (win) {
+        win.postMessage({ type: 'lifecare-open', url }); // mở đúng trang của lời nhắc
+        return win.focus();
+      }
+      return self.clients.openWindow(url);
     })
   );
 });

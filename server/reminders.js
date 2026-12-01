@@ -1,5 +1,6 @@
 /**
- * Nội dung và lịch của các lời nhắc nhẹ: uống nước, lời chúc / câu đùa / động lực trong ngày.
+ * Nội dung và lịch của các lời nhắc: uống nước, lời chúc / câu đùa / động lực, và các lời nhắc trong extraReminders
+ * (nghỉ mắt & vận động, điểm danh thể chất, ghi cảm xúc, hạn chót công việc, mục tiêu có nguy cơ không kịp).
  * Dùng chung cho thông báo khi đã tắt app (server/push.js) và khi đang mở app (GET /api/reminders/message).
  *
  * Muốn cập nhật câu theo trend: sửa các danh sách dưới đây, mỗi câu là [tiếng Việt, English].
@@ -14,9 +15,9 @@ const GLASS_ML = 250;
 const GOAL_ML = 2000;
 const HARD_MOODS = ['Tired', 'Stressed', 'Sad', 'Anxious', 'Overwhelmed'];
 const PLANS = {
-  minimal: { water_minutes: 180, cheer_times: [] },
-  normal: { water_minutes: 90, cheer_times: ['08:30', '14:30', '20:00'] },
-  frequent: { water_minutes: 60, cheer_times: ['08:30', '11:00', '14:30', '17:00', '20:00'] }
+  minimal: { water_minutes: 180, break_minutes: 180, cheer_times: [] },
+  normal: { water_minutes: 90, break_minutes: 120, cheer_times: ['08:30', '14:30', '20:00'] },
+  frequent: { water_minutes: 60, break_minutes: 60, cheer_times: ['08:30', '11:00', '14:30', '17:00', '20:00'] }
 };
 const CHEER_WINDOW = 30; // phút: gửi trễ tối đa 30 phút so với giờ hẹn, lỡ hơn thì bỏ qua
 
@@ -82,6 +83,23 @@ const MISSED = [
   ['Có vẻ bạn đang bận và bỏ lỡ "{task}" rồi nhỉ? Việc này vẫn chưa hoàn thành, mình dời sang giờ khác nhé?', 'Looks like you were busy and missed "{task}". It isn’t done yet. Shall we move it to another time?'],
   ['"{task}" vẫn chưa hoàn thành. Hôm nay của bạn ổn không? Nếu đã làm xong thì đánh dấu giúp mình nha.', '"{task}" isn’t done yet. Is your day going okay? If you did finish it, just tick it off.'],
   ['Lỡ "{task}" một lần cũng không sao đâu. Việc chưa hoàn thành, khi nào tiện mình xếp lại nhé.', 'Missing "{task}" once is okay. It isn’t done yet, so reschedule it whenever suits you.']
+];
+const BREAK = [
+  ['Nhìn ra xa khoảng 20 giây cho mắt nghỉ, rồi xoay nhẹ vai nhé.', 'Look into the distance for about 20 seconds, then gently roll your shoulders.'],
+  ['Đứng dậy vươn vai một chút nào. Cái ghế cũng cần nghỉ mà!', 'Stand up and stretch a little. Your chair needs a break too!'],
+  ['Chớp mắt vài cái, thả lỏng cổ và vai rồi mình làm tiếp.', 'Blink a few times, relax your neck and shoulders, then carry on.'],
+  ['Đi vài bước quanh phòng nhé, 1 phút thôi là đủ.', 'Take a short walk around the room. One minute is enough.'],
+  ['Duỗi tay, duỗi chân, hít một hơi thật chậm. Combo hồi pin cho bạn!', 'Stretch your arms and legs and take a slow breath. Recharge combo!']
+];
+const HEALTH_LINES = [
+  ['Hôm nay cơ thể bạn thế nào? Ghi nhanh giấc ngủ và năng lượng nhé.', 'How does your body feel today? Log your sleep and energy.'],
+  ['Điểm danh thể chất chút nha. Vài giây thôi, để hiểu mình hơn.', 'Time for a quick physical check-in. It only takes a few seconds.'],
+  ['Bạn chưa ghi sức khoẻ hôm nay. Khi nào tiện thì ghé qua nhé.', 'You haven’t logged your health today. Drop by when it suits you.']
+];
+const MOOD_LINES = [
+  ['Hôm nay của bạn thế nào? Cảm xúc nào cũng đáng được lắng nghe.', 'How was your day? Every feeling deserves to be heard.'],
+  ['Dành một phút ghi lại cảm xúc hôm nay nhé. Không có câu trả lời sai đâu.', 'Take a minute to note how you feel. There are no wrong answers.'],
+  ['Trước khi nghỉ ngơi, bạn muốn kể hôm nay mình cảm thấy ra sao không?', 'Before you rest, would you like to note how you felt today?']
 ];
 const MAX_MISSED = MISSED.length;  // hỏi han tối đa 3 lần sau khi hết giờ
 const MISSED_MIN_GAP = 15;         // và cách nhau ít nhất 15 phút, để không thành thúc ép
@@ -192,4 +210,143 @@ function cheerMessage({ userId, date, slot, gentle }) {
   return isEn => ({ title: gentle ? (isEn ? '💙 A gentle note' : '💙 Nhắn nhẹ cho bạn') : (isEn ? en : vi), body: line[isEn ? 1 : 0] });
 }
 
-module.exports = { NUDGE, MISSED, MAX_MISSED, MISSED_MIN_GAP, taskMessage, inQuiet, pushTtl, GLASS_ML, GOAL_ML, PLANS, CHEER_WINDOW, isOff, planFor, clientPlan, wakeWindow, cheerSlot, waterNeeded, waterToday, isHardDay, waterMessage, cheerMessage };
+// ---------------------------------------------------------------- nghỉ mắt, điểm danh, cảm xúc, hạn chót, mục tiêu
+const STUDENT_ROLES = ['student', 'university'];
+const BREAK_OFF_BLOCKS = ['sleep', 'meal', 'exercise', 'leisure'];
+const RISK_ORDER = ['overdue', 'infeasible', 'impossible', 'behind', 'needs_scheduling'];
+const pickLine = (list, userId, date) => list[(dayNumber(date) + seed(userId)) % list.length];
+
+/** Không nhắc nghỉ khi đang ngủ, ăn, tập, giải trí (vốn đã là nghỉ), hoặc khi học sinh / sinh viên đang trong giờ học. */
+async function busyForBreak(db, user, date, nowMin, tz) {
+  const role = (P.readIntake(user) || {}).role;
+  const off = STUDENT_ROLES.includes(role) ? [...BREAK_OFF_BLOCKS, 'school', 'extra_class'] : BREAK_OFF_BLOCKS;
+  let blocks = await P.activeBlocks(db, user.id, tz);
+  if (!blocks.length) blocks = P.intakeBlocks(P.readIntake(user));
+  if (P.blocksForDate(blocks, date).some(b => off.includes(b.block_type) && nowMin >= b.start && nowMin < b.end)) return true;
+  const tasks = await db.prepare("SELECT start_time, end_time FROM tasks WHERE user_id = ? AND date = ? AND status != 'completed' AND category IN ('Rest', 'Exercise')").all(user.id, date);
+  return tasks.some(t => P.isTime(t.start_time) && P.isTime(t.end_time) && nowMin >= P.toMin(t.start_time) && nowMin < P.toMin(t.end_time));
+}
+
+/** Công việc chưa xong có hạn chót hôm nay hoặc ngày mai; các buổi của cùng một việc lặp lại chỉ tính một lần. */
+async function dueSoon(db, userId, settings, dates) {
+  const muted = mutedTasks(settings);
+  const rows = await db.prepare(`SELECT id, title, deadline, series_id FROM tasks WHERE user_id = ? AND status != 'completed' AND deadline IN (${dates.map(() => '?').join(', ')}) ORDER BY deadline, title`).all(userId, ...dates);
+  const seen = new Set();
+  return rows.filter(t => {
+    const key = `${t.series_id || t.title}|${t.deadline}`;
+    if (muted.has(t.id) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function deadlineMessage(tasks, today) {
+  return en => {
+    const part = (list, vi, enText) => {
+      if (!list.length) return '';
+      const names = list.slice(0, 2).map(t => `"${t.title.slice(0, 60)}"`).join(', ');
+      const more = list.length > 2 ? (en ? ` and ${list.length - 2} more` : ` và ${list.length - 2} việc khác`) : '';
+      return `${en ? enText : vi}: ${names}${more}.`;
+    };
+    return {
+      title: en ? '📅 Deadlines coming up' : '📅 Sắp đến hạn chót',
+      body: [part(tasks.filter(t => t.deadline === today), 'Hạn hôm nay', 'Due today'), part(tasks.filter(t => t.deadline !== today), 'Hạn ngày mai', 'Due tomorrow')].filter(Boolean).join(' ')
+    };
+  };
+}
+
+/** Mục tiêu đáng lo nhất (đang làm, chưa khả thi); null nếu mọi mục tiêu đều ổn. */
+async function goalAtRisk(db, userId, tz) {
+  const goals = (await P.goalsWithProgress(db, userId, tz, { includeDone: false }))
+    .filter(g => g.status === 'active' && RISK_ORDER.includes(g.progress.feasibility.level))
+    .sort((a, b) => RISK_ORDER.indexOf(a.progress.feasibility.level) - RISK_ORDER.indexOf(b.progress.feasibility.level));
+  if (!goals.length) return null;
+  const { progress, ...goal } = goals[0];
+  const english = await P.goalProgress(db, userId, goal, tz, 'en');
+  return en => ({
+    title: en ? '🎯 A goal needs attention' : '🎯 Mục tiêu cần bạn để ý',
+    body: `${goal.title.slice(0, 80)}: ${(en ? english : progress).feasibility.message}`
+  });
+}
+
+/**
+ * Các lời nhắc đang ở đúng khung giờ. Mỗi mục: { id, view, every, max, once, load }.
+ * - id: khoá trong ngày; every / max: khoảng cách (phút) và số lần tối đa; view: trang mở khi bấm vào.
+ * - load(): trả về hàm nội dung theo ngôn ngữ, hoặc null nếu không cần nhắc. Chỉ gọi khi tới lượt (tính mục tiêu khá nặng).
+ * - once: kiểm tra một lần mỗi ngày là đủ, kể cả khi không có gì để nhắc.
+ * grace (phút): bắt đầu muộn hơn, để app đang mở nhường máy chủ nhắc trước. Nơi gọi phải tự kiểm tra giờ yên tĩnh.
+ */
+function extraReminders(db, user, settings, { date, nowMin, tz, grace = 0 }) {
+  const w = wakeWindow(user);
+  const quiet = quietHours(settings);
+  // Giờ yên tĩnh bắt đầu vào buổi tối thì các lời nhắc cuối ngày được đưa lên trước giờ đó
+  const end = quiet && quiet.from >= 17 * 60 && quiet.from > w.start ? Math.min(w.end, quiet.from - 15) : w.end;
+  const on = key => !(settings && isOff(settings[key]));
+  const within = (from, to) => nowMin >= from + grace && nowMin <= to;
+  const list = [];
+
+  if (on('remind_break') && within(w.start + 75, end)) {
+    list.push({
+      id: 'break', view: 'dashboard', every: planFor(settings).break_minutes, max: 16,
+      load: async () => {
+        if (await busyForBreak(db, user, date, nowMin, tz)) return null;
+        const line = BREAK[(dayNumber(date) * 3 + Math.floor(nowMin / 60) + seed(user.id)) % BREAK.length];
+        return en => ({ title: en ? '🧘 Rest your eyes and stretch' : '🧘 Nghỉ mắt, duỗi người chút nhé', body: line[en ? 1 : 0] });
+      }
+    });
+  }
+  if (on('remind_health') && within(Math.max(w.start, Math.min(19 * 60, end - 120)), end)) {
+    list.push({
+      id: 'health', view: 'physical', every: 0, max: 1,
+      load: async () => {
+        // Chỉ bấm "Đã uống nước" thì chưa tính là điểm danh
+        const row = await db.prepare('SELECT sleep_duration, energy_level, physical_condition FROM health_checkins WHERE user_id = ? AND checkin_date = ?').get(user.id, date);
+        if (row && (row.sleep_duration || row.energy_level || row.physical_condition)) return null;
+        const line = pickLine(HEALTH_LINES, user.id, date);
+        return en => ({ title: en ? '💪 Physical check-in' : '💪 Điểm danh thể chất', body: line[en ? 1 : 0] });
+      }
+    });
+  }
+  if (on('remind_mood') && within(Math.max(w.start, Math.min(20 * 60 + 30, end - 30)), end)) {
+    list.push({
+      id: 'mood', view: 'mental', every: 0, max: 1,
+      load: async () => {
+        if (await db.prepare('SELECT id FROM mood_checkins WHERE user_id = ? AND checkin_date = ?').get(user.id, date)) return null;
+        const line = pickLine(MOOD_LINES, user.id, date);
+        return en => ({ title: en ? '💭 How do you feel today?' : '💭 Hôm nay bạn cảm thấy thế nào?', body: line[en ? 1 : 0] });
+      }
+    });
+  }
+  if (on('remind_tasks')) {
+    const morning = w.start + 30;
+    const evening = Math.max(morning + 270, Math.min(18 * 60, end - 90));
+    const deadlines = (id, dates) => list.push({
+      id, view: 'planner', every: 0, max: 1,
+      load: async () => {
+        const tasks = await dueSoon(db, user.id, settings, dates);
+        return tasks.length ? deadlineMessage(tasks, date) : null;
+      }
+    });
+    if (within(morning, Math.min(end, morning + 240))) deadlines('deadline-am', [date, P.addDays(date, 1)]);
+    if (within(evening, end)) deadlines('deadline-pm', [date]);
+  }
+  if (on('remind_overdue') && within(w.start + 120, end)) {
+    list.push({ id: 'goal', view: 'goals', every: 0, max: 1, once: true, load: () => goalAtRisk(db, user.id, tz) });
+  }
+  return list;
+}
+
+/** Khoá ghi nhận đã gửi (bảng push_sent) của một lời nhắc trong extraReminders. */
+const extraKey = (id, userId, date) => `extra-${id}|${userId}|${date}`;
+
+/** Mã các công việc người dùng đã bỏ tích trong danh sách nhắc. */
+function mutedTasks(settings) {
+  try {
+    const ids = JSON.parse((settings && settings.remind_off) || '[]');
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch {
+    return new Set();
+  }
+}
+
+module.exports = { extraReminders, extraKey, mutedTasks, NUDGE, MISSED, MAX_MISSED, MISSED_MIN_GAP, taskMessage, inQuiet, pushTtl, GLASS_ML, GOAL_ML, PLANS, CHEER_WINDOW, isOff, planFor, clientPlan, wakeWindow, cheerSlot, waterNeeded, waterToday, isHardDay, waterMessage, cheerMessage };

@@ -151,7 +151,7 @@ Cần đủ 3 phần:
 
 Không gửi gì trong giờ yên tĩnh (trừ khi người dùng tự bấm "Gửi thử"); thông báo đang chờ máy có mạng cũng hết hạn trước khi vào giờ yên tĩnh. Mỗi lần hẹn giờ gọi, máy chủ kiểm tra:
 - **Công việc** có giờ bắt đầu và chưa xong: lặp lại theo "Nhắc lại nếu chưa xác nhận hoàn thành" (5–60 phút) từ lúc bắt đầu đến khi xong hoặc hết giờ. Hết giờ mà chưa xong thì hỏi han nhẹ nhàng, tối đa 3 lần trong 1 giờ, cách nhau ít nhất 15 phút. Muốn nhắc 5 phút/lần thì dịch vụ hẹn giờ cũng phải gọi 5 phút/lần. Việc đã bỏ tích trong danh sách nhắc thì không nhắc.
-- **Uống nước** và **lời chúc, câu đùa, động lực**: theo "Tần suất thông báo" và giờ thức của người dùng. Kho câu và giờ gửi nằm trong `server/reminders.js`. Ngày người dùng ghi căng thẳng cao hoặc tâm trạng xấu thì chỉ gửi câu nhẹ nhàng.
+- **Uống nước** và **lời chúc, câu đùa, động lực**: theo "Tần suất thông báo" và giờ thức của người dùng. Kho câu và giờ gửi nằm trong `server/reminders.js`. **Nghỉ mắt, vận động** cũng theo "Tần suất thông báo", bỏ qua giờ ngủ, ăn, tập, giải trí và giờ học của học sinh, sinh viên. **Điểm danh thể chất** (khoảng 19:00) và **ghi cảm xúc** (khoảng 20:30) chỉ nhắc nếu hôm đó chưa ghi. **Hạn chót** được nhắc buổi sáng (hạn hôm nay, ngày mai) và buổi chiều tối (hạn hôm nay). **Mục tiêu có nguy cơ không kịp** được kiểm tra một lần mỗi ngày. Giờ cụ thể theo giờ thức và giờ yên tĩnh của từng người. Ngày người dùng ghi căng thẳng cao hoặc tâm trạng xấu thì chỉ gửi câu nhẹ nhàng.
 
 ### Prerequisites
 - Node.js (v18+ recommended)

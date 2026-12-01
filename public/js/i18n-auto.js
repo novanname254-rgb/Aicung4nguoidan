@@ -337,7 +337,7 @@
     ['Nhắc đều đến khi bạn đánh dấu xong hoặc hết giờ của việc. Hết giờ mà chưa xong, app hỏi thăm thêm tối đa 3 lần.', 'Repeats until you mark the task done or its time ends. If it is still unfinished, the app checks in up to 3 more times.'],
     ['Trong giờ yên tĩnh, mọi lời nhắc tự động đều tắt, kể cả khi đã đóng app.', 'During quiet hours, all automatic reminders are off, even when the app is closed.'],
     ['Gửi lời chúc, câu đùa và động lực trong ngày', 'Send greetings, jokes and motivation during the day'],
-    ['Tối thiểu: nước 3 giờ/lần, không gửi lời chúc. Vừa phải: nước 90 phút/lần, 3 lời chúc/ngày. Thường xuyên: nước 1 giờ/lần, 5 lời chúc/ngày.', 'Minimal: water every 3 hours, no greetings. Normal: water every 90 minutes, 3 greetings a day. Frequent: water every hour, 5 greetings a day.'],
+    ['Tối thiểu: nước và nghỉ mắt 3 giờ/lần, không gửi lời chúc. Vừa phải: nước 90 phút/lần, nghỉ mắt 2 giờ/lần, 3 lời chúc/ngày. Thường xuyên: nước và nghỉ mắt 1 giờ/lần, 5 lời chúc/ngày.', 'Minimal: water and eye breaks every 3 hours, no greetings. Normal: water every 90 minutes, eye breaks every 2 hours, 3 greetings a day. Frequent: water and eye breaks every hour, 5 greetings a day.'],
     ['Có thể bỏ trống câu bất kỳ. Bấm lại vào số đã chọn để bỏ chọn.', 'You can skip any question. Press a selected number again to clear it.'],
     ['Giấc ngủ', 'Sleep'],
     ['Có', 'Yes'],
