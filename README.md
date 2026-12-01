@@ -79,7 +79,8 @@ Khi chạy, dữ liệu nằm trong một SQLite trong bộ nhớ. Sau mỗi tha
 #### PostgreSQL (`server/pg-store.js`)
 - Mỗi bảng của app có một bảng cùng tên trong Postgres (mọi cột kiểu TEXT, thêm `_seq` và `_deleted`). Các trường nhạy cảm vẫn là bản mã `enc:v1:...`; tiêu đề và mô tả công việc đọc được.
 - Mỗi lần lưu là một giao dịch, chỉ ghi các dòng đã đổi. Giao dịch khoá hàng `lc_meta` nên các lần ghi nối đuôi nhau; instance khác chỉ đọc các dòng có `_seq` mới hơn. Hai instance ghi cùng lúc không làm mất dữ liệu của nhau.
-- Dòng bị xoá được đánh dấu `_deleted = true` (để instance khác xoá theo). Dữ liệu khách nằm ở `lc_guests`, tự hết hạn sau 24 giờ.
+- Dòng bị xoá thì mọi cột nội dung được xoá trắng, chỉ giữ khoá, `_seq` và `_deleted = true` (để instance khác xoá theo). Khi khởi động, server cũng dọn nội dung còn sót của các dòng đã xoá từ trước. Lịch sử khôi phục của nhà cung cấp (VD Neon) có thể còn giữ nội dung cho tới khi hết hạn.
+- Khoá của `sessions` và `password_resets` (token) được mã hoá, nên muốn tìm hay xoá phải dùng đúng chuỗi đang lưu (`rememberKey` trong `server/db.js`), không dùng token thật. Dữ liệu khách nằm ở `lc_guests`, tự hết hạn sau 24 giờ.
 - **Lần đầu bật `DATABASE_URL`:** nếu Postgres còn trống, server tự chép toàn bộ dữ liệu từ Google Sheet (hoặc file JSON) sang, đúng một lần kể cả khi nhiều instance khởi động cùng lúc. Sheet cũ được giữ nguyên làm bản sao lưu, không ghi thêm nữa.
 - Trên Vercel nên dùng chuỗi kết nối **qua pooler** (Neon: host có `-pooler`). SSL bật và kiểm tra chứng chỉ; đặt `DATABASE_SSL=no-verify` nếu nhà cung cấp dùng chứng chỉ riêng, `DATABASE_SSL=disable` để tắt. `DATABASE_POOL_MAX` (mặc định 3) là số kết nối tối đa mỗi instance.
 - `DATA_ENCRYPTION_KEY` phải giữ nguyên như khi dùng Google Sheet, vì dữ liệu được chép sang ở dạng đã mã hoá.

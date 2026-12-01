@@ -11,7 +11,7 @@
 const { createClient } = require('@libsql/client');
 const crypto = require('node:crypto');
 const { createStore, createMigrationSource } = require('./store');
-const { encryptRows, decryptRows, encryptValue, decryptValue } = require('./crypto-fields');
+const { ENCRYPTED_COLUMNS, encryptRows, decryptRows, encryptValue, decryptValue } = require('./crypto-fields');
 
 // Thứ tự bảng: bảng cha trước bảng con.
 const TABLES = [
@@ -280,6 +280,7 @@ const state = {
   guestBase: {},     // guest_id -> dữ liệu khách ở phiên bản đó (để gộp như dữ liệu chính)
   instanceId: crypto.randomUUID(), // tên giữ khoá ghi trên Sheet
   seq: 0,            // Postgres: số thứ tự thay đổi cuối cùng instance này đã nạp
+  pkCiphers: {},     // Postgres: bảng -> Map(khoá thật -> Set(khoá đã mã hoá đang lưu)), xem rememberKey
   columns: {} // bảng -> danh sách cột hiện tại
 };
 
@@ -610,6 +611,35 @@ async function persistMain(remote) {
 // Mỗi lần lưu chỉ ghi các dòng đổi so với base, trong một giao dịch (server/pg-store.js). Instance khác
 // đọc các dòng có _seq lớn hơn số nó đã thấy. Dòng mình đang sửa dở (bộ nhớ khác base) không bị ghi đè.
 
+// Khoá chính của sessions / password_resets là token nên cũng được mã hoá, và mỗi lần mã hoá ra một chuỗi
+// khác nhau. Phải nhớ chuỗi đang lưu trong Postgres: nếu tìm bằng token thật thì không khớp dòng nào,
+// và phiên đã đăng xuất vẫn còn hiệu lực ở instance khác.
+const pkEncrypted = t => (ENCRYPTED_COLUMNS[t] || []).includes(pkOf(t));
+const storedKeys = (t, k) => [...(state.pkCiphers[t]?.get(k) || [])];
+
+/** Ghi nhớ khoá đang lưu trong Postgres, trả về khoá thật. */
+function rememberKey(t, stored) {
+  if (!pkEncrypted(t)) return String(stored);
+  const k = String(decryptValue(stored));
+  const known = state.pkCiphers[t] || (state.pkCiphers[t] = new Map());
+  if (!known.has(k)) known.set(k, new Set());
+  known.get(k).add(String(stored));
+  return k;
+}
+
+/** Mã hoá các dòng sắp ghi; dòng đã có trong Postgres giữ nguyên khoá đang lưu để không tạo dòng trùng. */
+function encryptForPg(t, rows) {
+  const out = encryptRows(t, rows);
+  if (!pkEncrypted(t)) return out;
+  const pk = pkOf(t);
+  rows.forEach((row, i) => {
+    const known = storedKeys(t, String(row[pk]));
+    if (known.length) out[i][pk] = known[known.length - 1];
+    else rememberKey(t, out[i][pk]); // nhớ trước khi ghi: lỡ phải ghi lại thì vẫn dùng đúng khoá này
+  });
+  return out;
+}
+
 /** Chạy lần lượt trong instance (đồng bộ và lưu không xen nhau). */
 function serial(fn) {
   const run = state.persistChain.then(fn);
@@ -632,8 +662,9 @@ async function applyRemoteRowsPg(remote, skip = null) {
       const b = indexRows(t, state.basePlain[t]);
       const upsert = `INSERT OR REPLACE INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
       for (const { pk: key, row } of list) {
-        const k = String(key);
+        const k = rememberKey(t, key);
         if (skip && skip[t] && skip[t].has(k)) continue;
+        if (!row) state.pkCiphers[t]?.get(k)?.delete(String(key));
         const dec = row ? decryptRows(t, [row])[0] : null;
         const plain = dec ? Object.fromEntries(cols.map(c => [c, dec[c] ?? null])) : null;
         const rs = await client.execute({ sql: `SELECT ${cols.join(', ')} FROM ${t} WHERE ${pk} = ?`, args: [k] });
@@ -719,11 +750,17 @@ async function persistPg() {
     const upserts = [];
     const deletes = [];
     for (const k of touched) { if (o.has(k)) upserts.push(o.get(k)); else deletes.push(k); }
-    changes[t] = { upserts: encryptRows(t, upserts), deletes };
+    changes[t] = {
+      upserts: encryptForPg(t, upserts),
+      deletes: pkEncrypted(t) ? deletes.flatMap(k => storedKeys(t, k)) : deletes
+    };
     written[t] = { touched, o };
   }
   if (Object.keys(changes).length) {
     const { seq, version } = await store.writeChanges(changes);
+    for (const [t, { touched, o }] of Object.entries(written)) {
+      for (const k of touched) if (!o.has(k)) state.pkCiphers[t]?.delete(k);
+    }
     // Lần ghi của instance khác commit trước mình mà mình chưa nạp: nạp vào (trừ dòng mình vừa ghi)
     if (seq > state.seq + 1) {
       const skip = Object.fromEntries(Object.entries(written).map(([t, w]) => [t, w.touched]));
@@ -820,8 +857,19 @@ async function initDatabase() {
           const copied = await store.migrateIfEmpty(() => source.load(TABLES));
           if (copied) console.log(`[LifeCare DB] Đã chép ${copied} dòng từ ${source.describe()} sang PostgreSQL.`);
         }
+        try {
+          const erased = await store.eraseDeletedContent();
+          if (erased) console.log(`[LifeCare DB] Đã xoá nội dung còn sót của ${erased} dòng đã bị xoá trước đây.`);
+        } catch (err) {
+          console.warn('[LifeCare DB] Chưa dọn được nội dung các dòng đã xoá, sẽ thử lại lần khởi động sau:', err.message);
+        }
         const loaded = await store.loadAll();
         await loadSnapshot(loaded);
+        for (const t of TABLES.filter(pkEncrypted)) {
+          const { columns, rows } = loaded.tables[t];
+          const i = columns.indexOf(pkOf(t));
+          rows.forEach(r => rememberKey(t, r[i]));
+        }
         state.seq = loaded.seq;
         await syncGuestsPg();
         state.lastVersionCheck = Date.now();
