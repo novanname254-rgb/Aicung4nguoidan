@@ -329,6 +329,8 @@
     ['Động lực', 'Motivation'],
     ['Kết nối', 'Connection'],
     ['Chưa ghi', 'Not logged'],
+    ['Xu hướng 7 ngày qua', 'Last 7 days trend'],
+    ['Có thể bỏ trống câu bất kỳ. Bấm lại vào số đã chọn để bỏ chọn.', 'You can skip any question. Press a selected number again to clear it.'],
     ['Giấc ngủ', 'Sleep'],
     ['Có', 'Yes'],
     ['Không', 'No'],

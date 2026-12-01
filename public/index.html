@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261201b" />
+  <link rel="stylesheet" href="/css/style.css?v=20261201c" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -648,107 +648,49 @@
                 </p>
 
                 <form id="moodCheckinForm">
-                  <div class="form-group">
-                    <label data-i18n="howFeelingToday">Hôm nay bạn cảm thấy thế nào? Hãy chọn một cảm xúc:</label>
+                  <fieldset class="form-group mood-fieldset">
+                    <legend data-i18n="howFeelingToday">Hôm nay bạn cảm thấy thế nào? Hãy chọn một cảm xúc:</legend>
                     <div class="mood-picker-grid" id="moodPickerGrid">
-                      <div class="mood-option-btn active" data-mood="Happy" data-emoji="😊">
-                        <span class="mood-emoji">😊</span>
-                        <span class="mood-name" data-i18n="moodHappy">Vui vẻ</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Excited" data-emoji="✨">
-                        <span class="mood-emoji">✨</span>
-                        <span class="mood-name" data-i18n="moodExcited">Hào hứng</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Relaxed" data-emoji="😌">
-                        <span class="mood-emoji">😌</span>
-                        <span class="mood-name" data-i18n="moodRelaxed">Thư thái</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Normal" data-emoji="🙂">
-                        <span class="mood-emoji">🙂</span>
-                        <span class="mood-name" data-i18n="moodNormal">Bình thường</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Tired" data-emoji="🥱">
-                        <span class="mood-emoji">🥱</span>
-                        <span class="mood-name" data-i18n="moodTired">Mệt mỏi</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Stressed" data-emoji="😣">
-                        <span class="mood-emoji">😣</span>
-                        <span class="mood-name" data-i18n="moodStressed">Căng thẳng</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Sad" data-emoji="😢">
-                        <span class="mood-emoji">😢</span>
-                        <span class="mood-name" data-i18n="moodSad">Buồn bã</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Anxious" data-emoji="😰">
-                        <span class="mood-emoji">😰</span>
-                        <span class="mood-name" data-i18n="moodAnxious">Lo lắng</span>
-                      </div>
-                      <div class="mood-option-btn" data-mood="Overwhelmed" data-emoji="🌪️">
-                        <span class="mood-emoji">🌪️</span>
-                        <span class="mood-name" data-i18n="moodOverwhelmed">Quá tải</span>
-                      </div>
+                      <label class="mood-option-btn" data-mood-color="Happy"><input type="radio" name="mood" value="Happy" /><span class="mood-emoji" data-mood-face="Happy" data-size="44"></span><span class="mood-name" data-i18n="moodHappy">Vui vẻ</span></label>
+                      <label class="mood-option-btn" data-mood-color="Excited"><input type="radio" name="mood" value="Excited" /><span class="mood-emoji" data-mood-face="Excited" data-size="44"></span><span class="mood-name" data-i18n="moodExcited">Hào hứng</span></label>
+                      <label class="mood-option-btn" data-mood-color="Relaxed"><input type="radio" name="mood" value="Relaxed" /><span class="mood-emoji" data-mood-face="Relaxed" data-size="44"></span><span class="mood-name" data-i18n="moodRelaxed">Thư thái</span></label>
+                      <label class="mood-option-btn" data-mood-color="Normal"><input type="radio" name="mood" value="Normal" /><span class="mood-emoji" data-mood-face="Normal" data-size="44"></span><span class="mood-name" data-i18n="moodNormal">Bình thường</span></label>
+                      <label class="mood-option-btn" data-mood-color="Tired"><input type="radio" name="mood" value="Tired" /><span class="mood-emoji" data-mood-face="Tired" data-size="44"></span><span class="mood-name" data-i18n="moodTired">Mệt mỏi</span></label>
+                      <label class="mood-option-btn" data-mood-color="Stressed"><input type="radio" name="mood" value="Stressed" /><span class="mood-emoji" data-mood-face="Stressed" data-size="44"></span><span class="mood-name" data-i18n="moodStressed">Căng thẳng</span></label>
+                      <label class="mood-option-btn" data-mood-color="Sad"><input type="radio" name="mood" value="Sad" /><span class="mood-emoji" data-mood-face="Sad" data-size="44"></span><span class="mood-name" data-i18n="moodSad">Buồn bã</span></label>
+                      <label class="mood-option-btn" data-mood-color="Anxious"><input type="radio" name="mood" value="Anxious" /><span class="mood-emoji" data-mood-face="Anxious" data-size="44"></span><span class="mood-name" data-i18n="moodAnxious">Lo lắng</span></label>
+                      <label class="mood-option-btn" data-mood-color="Overwhelmed"><input type="radio" name="mood" value="Overwhelmed" /><span class="mood-emoji" data-mood-face="Overwhelmed" data-size="44"></span><span class="mood-name" data-i18n="moodOverwhelmed">Quá tải</span></label>
                     </div>
-                    <input type="hidden" id="selectedMood" value="Happy" />
-                    <input type="hidden" id="selectedEmoji" value="😊" />
-                  </div>
+                  </fieldset>
 
                   <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--text-heading); margin: 24px 0 6px 0;" data-i18n="mentalSurveyHeader">Bảng câu hỏi tự phản chiếu (Thang điểm 1 - 5)</h4>
-                  <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 14px;" data-i18n="surveyScaleDesc">1 = Không bao giờ | 2 = Hiếm khi | 3 = Thỉnh thoảng | 4 = Thường xuyên | 5 = Gần như luôn luôn</p>
+                  <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 14px;" id="surveyScale" data-i18n="surveyScaleDesc">1 = Không bao giờ | 2 = Hiếm khi | 3 = Thỉnh thoảng | 4 = Thường xuyên | 5 = Gần như luôn luôn</p>
 
-                  <div class="form-group">
-                    <label data-i18n="surveyStressQ">1. Gần đây bạn có cảm thấy áp lực hay căng thẳng không?</label>
-                    <select id="surveyStress" class="form-control">
-                      <option value="1">1</option>
-                      <option value="2" selected>2</option>
-                      <option value="3">3</option>
-                      <option value="4">4</option>
-                      <option value="5">5</option>
-                    </select>
-                  </div>
+                  <fieldset class="form-group score-field" aria-describedby="surveyScale">
+                    <legend data-i18n="surveyStressQ">1. Gần đây bạn có cảm thấy áp lực hay căng thẳng không?</legend>
+                    <div class="score-scale"><label><input type="radio" name="surveyStress" value="1" /><span>1</span></label><label><input type="radio" name="surveyStress" value="2" /><span>2</span></label><label><input type="radio" name="surveyStress" value="3" /><span>3</span></label><label><input type="radio" name="surveyStress" value="4" /><span>4</span></label><label><input type="radio" name="surveyStress" value="5" /><span>5</span></label></div>
+                  </fieldset>
 
-                  <div class="form-group">
-                    <label data-i18n="surveyAnxietyQ">2. Bạn có cảm giác bất an hoặc lo lắng quá mức không?</label>
-                    <select id="surveyAnxiety" class="form-control">
-                      <option value="1" selected>1</option>
-                      <option value="2">2</option>
-                      <option value="3">3</option>
-                      <option value="4">4</option>
-                      <option value="5">5</option>
-                    </select>
-                  </div>
+                  <fieldset class="form-group score-field" aria-describedby="surveyScale">
+                    <legend data-i18n="surveyAnxietyQ">2. Bạn có cảm giác bất an hoặc lo lắng quá mức không?</legend>
+                    <div class="score-scale"><label><input type="radio" name="surveyAnxiety" value="1" /><span>1</span></label><label><input type="radio" name="surveyAnxiety" value="2" /><span>2</span></label><label><input type="radio" name="surveyAnxiety" value="3" /><span>3</span></label><label><input type="radio" name="surveyAnxiety" value="4" /><span>4</span></label><label><input type="radio" name="surveyAnxiety" value="5" /><span>5</span></label></div>
+                  </fieldset>
 
-                  <div class="form-group">
-                    <label data-i18n="surveyMotivationQ">3. Bạn có động lực hoàn thành các kế hoạch trong ngày không?</label>
-                    <select id="surveyMotivation" class="form-control">
-                      <option value="1">1</option>
-                      <option value="2">2</option>
-                      <option value="3">3</option>
-                      <option value="4" selected>4</option>
-                      <option value="5">5</option>
-                    </select>
-                  </div>
+                  <fieldset class="form-group score-field" aria-describedby="surveyScale">
+                    <legend data-i18n="surveyMotivationQ">3. Bạn có động lực hoàn thành các kế hoạch trong ngày không?</legend>
+                    <div class="score-scale"><label><input type="radio" name="surveyMotivation" value="1" /><span>1</span></label><label><input type="radio" name="surveyMotivation" value="2" /><span>2</span></label><label><input type="radio" name="surveyMotivation" value="3" /><span>3</span></label><label><input type="radio" name="surveyMotivation" value="4" /><span>4</span></label><label><input type="radio" name="surveyMotivation" value="5" /><span>5</span></label></div>
+                  </fieldset>
 
-                  <div class="form-group">
-                    <label data-i18n="surveyConnectedQ">4. Bạn có cảm giác kết nối ấm áp với người thân, bạn bè không?</label>
-                    <select id="surveyConnected" class="form-control">
-                      <option value="1">1</option>
-                      <option value="2">2</option>
-                      <option value="3">3</option>
-                      <option value="4" selected>4</option>
-                      <option value="5">5</option>
-                    </select>
-                  </div>
+                  <fieldset class="form-group score-field" aria-describedby="surveyScale">
+                    <legend data-i18n="surveyConnectedQ">4. Bạn có cảm giác kết nối ấm áp với người thân, bạn bè không?</legend>
+                    <div class="score-scale"><label><input type="radio" name="surveyConnected" value="1" /><span>1</span></label><label><input type="radio" name="surveyConnected" value="2" /><span>2</span></label><label><input type="radio" name="surveyConnected" value="3" /><span>3</span></label><label><input type="radio" name="surveyConnected" value="4" /><span>4</span></label><label><input type="radio" name="surveyConnected" value="5" /><span>5</span></label></div>
+                  </fieldset>
 
-                  <div class="form-group">
-                    <label data-i18n="surveyRelaxedQ">5. Bạn có đủ thời gian dành riêng để thả lỏng và nghỉ ngơi không?</label>
-                    <select id="surveyRelaxed" class="form-control">
-                      <option value="1">1</option>
-                      <option value="2">2</option>
-                      <option value="3">3</option>
-                      <option value="4" selected>4</option>
-                      <option value="5">5</option>
-                    </select>
-                  </div>
+                  <fieldset class="form-group score-field" aria-describedby="surveyScale">
+                    <legend data-i18n="surveyRelaxedQ">5. Bạn có đủ thời gian dành riêng để thả lỏng và nghỉ ngơi không?</legend>
+                    <div class="score-scale"><label><input type="radio" name="surveyRelaxed" value="1" /><span>1</span></label><label><input type="radio" name="surveyRelaxed" value="2" /><span>2</span></label><label><input type="radio" name="surveyRelaxed" value="3" /><span>3</span></label><label><input type="radio" name="surveyRelaxed" value="4" /><span>4</span></label><label><input type="radio" name="surveyRelaxed" value="5" /><span>5</span></label></div>
+                  </fieldset>
+                  <p class="score-hint">Có thể bỏ trống câu bất kỳ. Bấm lại vào số đã chọn để bỏ chọn.</p>
 
                   <!-- NEW: Emotional Journal -->
                   <div class="form-group">
@@ -783,6 +725,12 @@
                 <div id="moodCalendarContainer">
                   <!-- Injected via JS -->
                 </div>
+              </div>
+
+              <!-- Xu hướng căng thẳng & động lực (mood-ui.js) -->
+              <div class="card" style="margin-bottom: 20px;">
+                <h3 class="card-title">Xu hướng 7 ngày qua</h3>
+                <div id="moodTrend" class="mood-trend"></div>
               </div>
 
               <!-- Emotional Journal & Reflection History -->
@@ -1222,17 +1170,20 @@
         <button class="modal-close" id="rapidModalClose">✕</button>
       </div>
       <form id="rapidCheckinForm">
-        <div class="form-group">
-          <label>1. Tâm trạng của bạn ngay lúc này?</label>
-          <select id="rapidMood" class="form-control">
-            <option value="Happy">😊 Vui vẻ</option>
-            <option value="Relaxed" selected>😌 Thư thái</option>
-            <option value="Excited">✨ Hào hứng</option>
-            <option value="Normal">🙂 Bình thường</option>
-            <option value="Tired">🥱 Mệt mỏi</option>
-            <option value="Stressed">😣 Căng thẳng</option>
-          </select>
-        </div>
+        <fieldset class="form-group mood-fieldset">
+          <legend>1. Tâm trạng của bạn ngay lúc này?</legend>
+          <div class="mood-picker-grid compact" id="rapidMoodGrid">
+            <label class="mood-option-btn" data-mood-color="Happy"><input type="radio" name="rapidMood" value="Happy" /><span class="mood-emoji" data-mood-face="Happy" data-size="30"></span><span class="mood-name" data-i18n="moodHappy">Vui vẻ</span></label>
+            <label class="mood-option-btn" data-mood-color="Excited"><input type="radio" name="rapidMood" value="Excited" /><span class="mood-emoji" data-mood-face="Excited" data-size="30"></span><span class="mood-name" data-i18n="moodExcited">Hào hứng</span></label>
+            <label class="mood-option-btn" data-mood-color="Relaxed"><input type="radio" name="rapidMood" value="Relaxed" checked /><span class="mood-emoji" data-mood-face="Relaxed" data-size="30"></span><span class="mood-name" data-i18n="moodRelaxed">Thư thái</span></label>
+            <label class="mood-option-btn" data-mood-color="Normal"><input type="radio" name="rapidMood" value="Normal" /><span class="mood-emoji" data-mood-face="Normal" data-size="30"></span><span class="mood-name" data-i18n="moodNormal">Bình thường</span></label>
+            <label class="mood-option-btn" data-mood-color="Tired"><input type="radio" name="rapidMood" value="Tired" /><span class="mood-emoji" data-mood-face="Tired" data-size="30"></span><span class="mood-name" data-i18n="moodTired">Mệt mỏi</span></label>
+            <label class="mood-option-btn" data-mood-color="Stressed"><input type="radio" name="rapidMood" value="Stressed" /><span class="mood-emoji" data-mood-face="Stressed" data-size="30"></span><span class="mood-name" data-i18n="moodStressed">Căng thẳng</span></label>
+            <label class="mood-option-btn" data-mood-color="Sad"><input type="radio" name="rapidMood" value="Sad" /><span class="mood-emoji" data-mood-face="Sad" data-size="30"></span><span class="mood-name" data-i18n="moodSad">Buồn bã</span></label>
+            <label class="mood-option-btn" data-mood-color="Anxious"><input type="radio" name="rapidMood" value="Anxious" /><span class="mood-emoji" data-mood-face="Anxious" data-size="30"></span><span class="mood-name" data-i18n="moodAnxious">Lo lắng</span></label>
+            <label class="mood-option-btn" data-mood-color="Overwhelmed"><input type="radio" name="rapidMood" value="Overwhelmed" /><span class="mood-emoji" data-mood-face="Overwhelmed" data-size="30"></span><span class="mood-name" data-i18n="moodOverwhelmed">Quá tải</span></label>
+          </div>
+        </fieldset>
         <div class="form-group">
           <label>2. Đêm qua bạn ngủ thế nào?</label>
           <select id="rapidSleep" class="form-control">
@@ -1547,16 +1498,17 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261201b"></script>
-  <script src="/js/i18n-auto.js?v=20261201b"></script>
-  <script src="/js/app.js?v=20261201b"></script>
-  <script src="/js/planning-ui.js?v=20261201b"></script>
-  <script src="/js/chat-forms.js?v=20261201b"></script>
-  <script src="/js/create-studio.js?v=20261201b"></script>
-  <script src="/js/ai-sessions.js?v=20261201b"></script>
-  <script src="/js/ai-bubble.js?v=20261201b"></script>
-  <script src="/js/onboarding.js?v=20261201b"></script>
-  <script src="/js/push-ui.js?v=20261201b"></script>
-  <script src="/js/tour.js?v=20261201b"></script>
+  <script src="/js/i18n.js?v=20261201c"></script>
+  <script src="/js/i18n-auto.js?v=20261201c"></script>
+  <script src="/js/mood-ui.js?v=20261201c"></script>
+  <script src="/js/app.js?v=20261201c"></script>
+  <script src="/js/planning-ui.js?v=20261201c"></script>
+  <script src="/js/chat-forms.js?v=20261201c"></script>
+  <script src="/js/create-studio.js?v=20261201c"></script>
+  <script src="/js/ai-sessions.js?v=20261201c"></script>
+  <script src="/js/ai-bubble.js?v=20261201c"></script>
+  <script src="/js/onboarding.js?v=20261201c"></script>
+  <script src="/js/push-ui.js?v=20261201c"></script>
+  <script src="/js/tour.js?v=20261201c"></script>
 </body>
 </html>
