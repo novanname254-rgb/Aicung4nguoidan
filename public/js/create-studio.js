@@ -1007,16 +1007,20 @@ const Water = {
     const w = Water.wakeWindow();
     if (nowMin < w.start || nowMin > w.end) return;
     if (Date.now() < st.snoozeUntil) return;
-    if (st.last && Date.now() - st.last < Water.everyMin() * 60000 + pushGrace()) return;
+    if (st.last && Date.now() - st.last < Water.everyMin() * 60000 - TIMER_SLACK_MS) return;
     // Đúng giờ: tới lúc này trong ngày lẽ ra đã uống bao nhiêu
     const expected = Math.min(Water.GOAL_ML, Math.round(((nowMin - w.start) / Math.max(60, w.end - w.start)) * Water.GOAL_ML));
     st.last = Date.now(); // đặt trước để lần kiểm tra sau (1 phút) không gọi máy chủ lặp lại
     Water.save(st);
+    const pushed = () => Water.state().last > st.last; // máy chủ vừa nhắc (push) trong lúc chờ: không nhắc thêm, không ghi đè
     await Water.syncFromServer(st);
+    if (pushed()) return;
     Water.save(st);
     if (st.ml >= Water.GOAL_ML || st.ml >= expected + Water.GLASS_ML) return; // đã uống đủ / đi trước tiến độ
     const fun = await reminderMessage('water');
-    if (quietNow()) return; // vừa vào giờ yên tĩnh trong lúc chờ máy chủ
+    if (quietNow() || pushed()) return; // vừa vào giờ yên tĩnh / máy chủ vừa nhắc trong lúc chờ
+    st.own = Date.now(); // app tự nhắc: push cùng lượt sẽ không kêu thêm (onPushShown)
+    Water.save(st);
     Water.show(st, fun ? fun.body.replace(/\s*\([^)]*\)$/, '') : L(`Uống một cốc ${Water.GLASS_ML} ml nhé.`, `Have a ${Water.GLASS_ML} ml glass.`));
   },
   show(st, line) {

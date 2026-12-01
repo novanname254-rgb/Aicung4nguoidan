@@ -131,6 +131,28 @@ async function remind(db, userId, list, { key, every = 0, max = 1, urgency, ttl,
   }
 }
 
+/**
+ * Ghi lại lần dịch vụ hẹn giờ vừa gọi, để Cài đặt báo được khi nó ngừng hoặc gọi quá thưa. Ghi cả trong giờ yên tĩnh.
+ * Một dòng push_sent cho mỗi người có thiết bị đăng ký: sent_at = lần gọi này, times = số phút từ lần gọi trước (0 = lần đầu).
+ */
+const tickKey = userId => `tick|${userId}`;
+async function recordTick(db, userId) {
+  const prev = await db.prepare('SELECT sent_at FROM push_sent WHERE id = ?').get(tickKey(userId));
+  const now = new Date();
+  if (prev) {
+    const gap = Math.max(1, Math.round((now.getTime() - Date.parse(prev.sent_at)) / 60000));
+    await db.prepare('UPDATE push_sent SET sent_at = ?, times = ? WHERE id = ?').run(now.toISOString(), gap, tickKey(userId));
+  } else await db.prepare('INSERT INTO push_sent (id, user_id, sent_at, times) VALUES (?, ?, ?, 0)').run(tickKey(userId), userId, now.toISOString());
+}
+
+/** { ageMinutes, gapMinutes } của lần gọi gần nhất (gap = null nếu mới có một lần); null nếu chưa có lần nào. */
+async function lastTick(db, userId) {
+  const row = await db.prepare('SELECT sent_at, times FROM push_sent WHERE id = ?').get(tickKey(userId));
+  if (!row) return null;
+  // Tính tuổi ở máy chủ: đồng hồ của điện thoại có thể sai
+  return { ageMinutes: Math.max(0, Math.floor((Date.now() - Date.parse(row.sent_at)) / 60000)), gapMinutes: Number(row.times) || null };
+}
+
 /** Mọi lời nhắc của một người: công việc (lặp lại đến khi xong), uống nước, lời chúc và R.extraReminders. */
 async function tickUser(db, userId, list, stats) {
   const settings = await db.prepare('SELECT * FROM user_settings WHERE user_id = ?').get(userId);
@@ -199,6 +221,7 @@ async function tick(db) {
   const stats = { sent: 0, failed: 0 };
   for (const [userId, list] of byUser) {
     try {
+      await recordTick(db, userId);
       await tickUser(db, userId, list, stats);
     } catch (err) { // lỗi của một người không được chặn lời nhắc của người khác
       stats.errors = (stats.errors || 0) + 1;
@@ -225,4 +248,4 @@ async function sendTest(db, userId, language) {
   return { sent, devices: list.length, code };
 }
 
-module.exports = { isPushConfigured, publicKey, cronSecret, subscribe, unsubscribe, isSubscribed, countSubscriptions, tick, sendTest };
+module.exports = { isPushConfigured, publicKey, cronSecret, subscribe, unsubscribe, isSubscribed, countSubscriptions, lastTick, tick, sendTest };

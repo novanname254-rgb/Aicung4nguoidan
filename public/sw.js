@@ -1,21 +1,21 @@
-const CACHE_NAME = 'lifecare-cache-v46';
+const CACHE_NAME = 'lifecare-cache-v47';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/css/style.css?v=20261202a',
-  '/js/i18n.js?v=20261202a',
-  '/js/i18n-auto.js?v=20261202a',
-  '/js/mood-ui.js?v=20261202a',
-  '/js/wellbeing.js?v=20261202a',
-  '/js/app.js?v=20261202a',
-  '/js/planning-ui.js?v=20261202a',
-  '/js/chat-forms.js?v=20261202a',
-  '/js/create-studio.js?v=20261202a',
-  '/js/ai-sessions.js?v=20261202a',
-  '/js/ai-bubble.js?v=20261202a',
-  '/js/onboarding.js?v=20261202a',
-  '/js/push-ui.js?v=20261202a',
-  '/js/tour.js?v=20261202a',
+  '/css/style.css?v=20261202b',
+  '/js/i18n.js?v=20261202b',
+  '/js/i18n-auto.js?v=20261202b',
+  '/js/mood-ui.js?v=20261202b',
+  '/js/wellbeing.js?v=20261202b',
+  '/js/app.js?v=20261202b',
+  '/js/planning-ui.js?v=20261202b',
+  '/js/chat-forms.js?v=20261202b',
+  '/js/create-studio.js?v=20261202b',
+  '/js/ai-sessions.js?v=20261202b',
+  '/js/ai-bubble.js?v=20261202b',
+  '/js/onboarding.js?v=20261202b',
+  '/js/push-ui.js?v=20261202b',
+  '/js/tour.js?v=20261202b',
   '/manifest.json',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
@@ -88,6 +88,19 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
+/**
+ * Báo cho một cửa sổ LifeCare biết vừa có push và hỏi có cần im lặng không (VD app vừa tự nhắc xong).
+ * Cửa sổ bị hệ điều hành tạm dừng thì không trả lời được: sau 0,5 giây coi như KHÔNG im lặng, để không mất lời nhắc.
+ */
+function askWindow(win, message) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), 500);
+    channel.port1.onmessage = (e) => { clearTimeout(timer); resolve(Boolean(e.data && e.data.silent)); };
+    win.postMessage(message, [channel.port2]);
+  });
+}
+
 // Nhắc việc khi đã tắt app (Web Push): máy chủ gửi { title, body, tag, url }
 self.addEventListener('push', (event) => {
   let data = {};
@@ -95,18 +108,23 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (wins) => {
       const tag = data.tag || 'lifecare';
-      // App đang mở: báo để app không nhắc lại đúng lời nhắc này
-      wins.forEach((w) => w.postMessage({ type: 'lifecare-push', tag, slot: data.slot || null }));
-      // Một số máy (VD Safari) thay thông báo cùng tag mà không báo lại: đóng cái cũ trước để lần nhắc lại vẫn kêu
-      try { (await self.registration.getNotifications({ tag })).forEach((n) => n.close()); } catch (e) { /* bỏ qua */ }
-      // Mỗi lần nhận push đều PHẢI hiện thông báo: iPhone / Safari huỷ đăng ký nếu có push "im lặng".
-      // Nếu app đang mở trên màn hình thì chỉ không rung / kêu thêm (cùng tag nên không hiện hai thông báo).
+      // Mỗi lần nhắc chỉ kêu MỘT lần: app vừa tự nhắc thì push im lặng, còn lại push kêu và app không nhắc nữa.
+      const message = { type: 'lifecare-push', tag, slot: data.slot || null, at: Date.now() };
+      const answers = await Promise.all(wins.map((w) => askWindow(w, message)));
+      // Lời chúc, nghỉ mắt, điểm danh...: đang xem app thì không kêu (trong app các mục này cũng không kêu)
       const watching = wins.some((w) => w.visibilityState === 'visible' && w.focused);
+      const silent = answers.includes(true) || (watching && (tag === 'cheer' || tag.startsWith('extra-')));
+      // Một số máy (VD Safari) thay thông báo cùng tag mà không báo lại: đóng cái cũ trước để lần nhắc lại vẫn kêu
+      if (!silent) {
+        try { (await self.registration.getNotifications({ tag })).forEach((n) => n.close()); } catch (e) { /* bỏ qua */ }
+      }
+      // Mỗi lần nhận push đều PHẢI hiện thông báo (kể cả khi im lặng): iPhone / Safari huỷ đăng ký nếu không hiện.
       return self.registration.showNotification(data.title || 'LifeCare', {
         body: data.body || '',
         tag,
-        renotify: !watching,
-        silent: watching,
+        renotify: !silent,
+        silent,
+        ...(silent ? {} : { vibrate: [250, 120, 250] }), // silent đi kèm vibrate sẽ báo lỗi
         icon: '/icons/apple-touch-icon.png', // nhiều máy không hiện được icon SVG trong thông báo
         data: { url: data.url || '/' }
       });

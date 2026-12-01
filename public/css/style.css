@@ -2450,6 +2450,7 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 /* Cài đặt: nhắc khi đã tắt app */
 .push-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 18px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--bg-subtle); }
 .push-row p { margin: 4px 0 0; font-size: 0.82rem; }
+.push-row p.warn { color: var(--warn); }
 .push-row .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .push-row [hidden] { display: none !important; }
 
