@@ -1360,7 +1360,11 @@ async function loadGoalAlerts() {
             <div class="goal-bar small"><div class="goal-bar-fill" style="width:${g.progress.percent}%"></div></div>
             <strong>${g.progress.percent}%</strong>
           </div>`).join('')}
-        ${alerts.map(g => `<div class="feasibility lvl-${g.progress.feasibility.level}">⚠️ <strong>${escapeHTML(g.title)}:</strong> ${escapeHTML(g.progress.feasibility.message)} <button type="button" class="link-btn" data-fix-goal="${g.id}">${L('Nhờ AI xử lý', 'Ask AI')}</button></div>`).join('')}
+        ${alerts.map(g => `<div class="feasibility lvl-${g.progress.feasibility.level}">⚠️ <strong>${escapeHTML(g.title)}:</strong> ${escapeHTML(g.progress.feasibility.message)}
+          <div class="ai-fix">
+            <button type="button" class="btn-ai" data-fix-goal="${g.id}" aria-label="${escapeHTML(L(`Nhờ AI xử lý mục tiêu ${g.title}`, `Ask AI to fix the goal ${g.title}`))}"><span class="btn-ai-spark" aria-hidden="true">✨</span>${L('Nhờ AI xử lý', 'Ask AI to fix it')}</button>
+            <small>${L('AI xem hạn chót và giờ trống, rồi giúp bạn điều chỉnh kế hoạch.', 'AI checks your deadline and free time, then helps adjust the plan.')}</small>
+          </div></div>`).join('')}
       </div>`;
     document.getElementById('dashOpenGoals').addEventListener('click', () => navigateToView('goals'));
     box.querySelectorAll('[data-fix-goal]').forEach(b => b.addEventListener('click', () => {
@@ -1466,8 +1470,55 @@ async function loadReminderSettings() {
   try {
     const res = await apiRequest('/api/user/settings');
     AppState.settings = res.settings;
+    AppState.reminderPlan = res.plan;
+    syncRemindOff(res.settings);
   } catch (e) {}
 }
+
+/** Việc bỏ tích được lưu cả trên máy chủ, để thông báo khi đã tắt app cũng không nhắc việc đó. */
+let remindOffTimer = null;
+function syncRemindOff(settings) {
+  if (remindOffTimer) return; // đang chờ gửi thay đổi mới hơn
+  if (settings && settings.remind_off) {
+    try { localStorage.setItem('lifecare_remind_off', settings.remind_off); } catch (e) {}
+  } else if (remindOffSet().size) uploadRemindOff();
+}
+function uploadRemindOff() {
+  clearTimeout(remindOffTimer);
+  remindOffTimer = setTimeout(async () => {
+    try { await apiRequest('/api/user/settings', { method: 'PUT', body: JSON.stringify({ remind_off: [...remindOffSet()] }) }); }
+    catch (e) { showToast(e.message, 'error'); }
+    remindOffTimer = null;
+  }, 500);
+}
+
+/**
+ * Máy chủ cũng nhắc thiết bị này (Web Push) thì app chờ thêm vài phút để không nhắc hai lần;
+ * quá thời gian đó mà máy chủ chưa nhắc (VD dịch vụ hẹn giờ bị dừng) thì app tự nhắc.
+ */
+const PUSH_GRACE_MS = 7 * 60000;
+const pushGrace = () => (typeof PushUI !== 'undefined' && PushUI.isOn() ? PUSH_GRACE_MS : 0);
+
+/** Máy chủ vừa nhắc xong (service worker báo): tính là đã nhắc, để app không nhắc lại ngay. */
+function onPushShown({ tag, slot }) {
+  if (tag === 'water') {
+    const st = Water.state();
+    st.last = Date.now();
+    Water.save(st);
+  } else if (tag === 'cheer' && slot) Cheer.markShown(slot);
+  else if (String(tag).startsWith('task-')) {
+    const id = tag.slice(5);
+    const st = reminderState();
+    const task = Reminders.tasks.find(x => x.id === id);
+    // App đang hiện trên màn hình: vẫn cần thẻ có nút "Đã xong", chỉ không kêu thêm
+    if (!document.hidden && task && task.status !== 'completed') showTaskReminder(task, isPastEnd(task), { alert: false, times: countIn(st.entries[id], task) });
+    st.entries[id] = { ...(st.entries[id] || {}), last: Date.now(), ...(task ? { phase: isPastEnd(task) ? 'end' : 'start', count: countIn(st.entries[id], task) + 1 } : {}) };
+    saveReminderState();
+  }
+}
+/** Số lần đã nhắc việc này trong giai đoạn hiện tại (trong giờ làm / sau khi hết giờ). */
+const countIn = (entry, task) => (entry && entry.phase === (isPastEnd(task) ? 'end' : 'start') ? entry.count || 0 : 0);
+const isPastEnd = task => hmToMin(nowHM()) >= (task.end_time ? hmToMin(task.end_time) : hmToMin(task.start_time) + (task.duration_minutes || 30));
 
 async function refreshReminderTasks() {
   try {
@@ -1477,16 +1528,23 @@ async function refreshReminderTasks() {
   } catch (e) {}
 }
 
+/** Giống inQuiet ở server/reminders.js: chưa có giá trị = 22:00–07:00, xoá trống = không dùng giờ yên tĩnh. */
 function inQuietHours(s) {
-  if (!s || !s.quiet_hours_start || !s.quiet_hours_end) return false;
+  const a = s?.quiet_hours_start ?? '22:00', b = s?.quiet_hours_end ?? '07:00';
+  if (!a || !b || a === b) return false;
   const now = nowHM();
-  const a = s.quiet_hours_start, b = s.quiet_hours_end;
-  return a <= b ? now >= a && now < b : now >= a || now < b;
+  return a < b ? now >= a && now < b : now >= a || now < b;
 }
 
+/** Lúc này có phải giữ im lặng không. Chưa tải được cài đặt thì coi như có, để không lỡ làm phiền. */
+const quietNow = () => !AppState.settings || inQuietHours(AppState.settings);
+
+const TIMER_SLACK_MS = 15000; // bộ đếm 30 giây có thể chạy sớm vài mili giây: không để lần nhắc bị trễ dần
 function checkReminders() {
-  const s = AppState.settings || {};
-  if (s.remind_tasks === 0 || inQuietHours(s)) return;
+  if (quietNow() || AppState.settings.remind_tasks === 0) return;
+  const s = AppState.settings;
+  const gapAfterEnd = Math.max(s.remind_repeat_minutes || 15, (AppState.reminderPlan && AppState.reminderPlan.missed_gap) || 15) * 60000;
+  const maxMissed = (AppState.reminderPlan && AppState.reminderPlan.missed.length) || 3;
   const repeatMs = (s.remind_repeat_minutes || 15) * 60000;
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const st = reminderState();
@@ -1499,23 +1557,44 @@ function checkReminders() {
     if (nowMin < start || nowMin > end + 60) continue; // chỉ nhắc từ lúc bắt đầu tới 1 giờ sau khi kết thúc
     const e = st.entries[t.id] || (st.entries[t.id] = {});
     if (e.snoozeUntil && Date.now() < e.snoozeUntil) continue;
-    if (e.last && Date.now() - e.last < repeatMs) continue;
-    e.last = Date.now();
+    // Đang ẩn app: nhường máy chủ nhắc trước. Đang xem app thì hiện thẻ ngay.
+    const grace = document.hidden ? pushGrace() : 0;
+    const ended = nowMin >= end;
+    const phase = ended ? 'end' : 'start';
+    const count = e.phase === phase ? e.count || 0 : 0; // vừa hết giờ: hỏi ngay, không chờ hết khoảng nhắc lại
+    if (!count && grace && (nowMin - (ended ? end : start)) * 60000 < grace) continue;
+    if (count && Date.now() - e.last < (ended ? gapAfterEnd : repeatMs) + grace - TIMER_SLACK_MS) continue;
+    if (ended && count >= maxMissed) continue;
+    showTaskReminder(t, ended, { times: count });
+    Object.assign(e, { last: Date.now(), phase, count: count + 1 });
     saveReminderState();
-    showTaskReminder(t, nowMin > end);
   }
 }
 
-function showTaskReminder(t, overdue) {
+/** Câu nhắc công việc, cùng kho câu với máy chủ (AppState.reminderPlan). */
+function taskReminderText(t, overdue, times) {
+  const plan = AppState.reminderPlan || {};
+  const list = overdue ? plan.missed : times ? plan.nudge : null;
+  if (!list || !list.length) return '';
+  const end = t.end_time || minToHM(Math.min(1439, hmToMin(t.start_time) + (t.duration_minutes || 30)));
+  const line = list[(overdue ? times : times - 1) % list.length][AppState.language === 'en' ? 1 : 0];
+  return line.replace(/\{(task|end)\}/g, (_, k) => (k === 'task' ? t.title : end));
+}
+
+function showTaskReminder(t, overdue, { alert = true, times = 0 } = {}) {
   const stack = document.getElementById('reminderStack');
   const repeat = (AppState.settings && AppState.settings.remind_repeat_minutes) || 15;
   stack.querySelector(`[data-reminder="${t.id}"]`)?.remove();
-  const title = overdue ? L('Đã qua giờ, bạn làm xong chưa?', 'Time is up — done yet?') : L('Đến giờ thực hiện', "It's time");
+  const icon = overdue ? '💙' : '⏰';
+  const title = overdue ? L('Có vẻ bạn đang bận nhỉ?', 'Looks like you were busy?')
+    : times ? L('Việc chưa hoàn thành', 'Not done yet') : L('Đến giờ thực hiện', "It's time");
+  const line = taskReminderText(t, overdue, times);
   const card = document.createElement('div');
   card.className = `reminder-card ${overdue ? 'overdue' : ''}`;
   card.dataset.reminder = t.id;
   card.innerHTML = `
-    <div class="reminder-title">⏰ ${title}</div>
+    <div class="reminder-title">${icon} ${title}</div>
+    ${line ? `<p class="reminder-line">${escapeHTML(line)}</p>` : ''}
     <div class="reminder-task">${escapeHTML(t.title)} <span class="muted-text">${t.start_time}${t.end_time ? '–' + t.end_time : ''}</span></div>
     <div class="btn-row">
       <button type="button" class="btn btn-primary small" data-r="done">✓ ${L('Đã xong', 'Done')}</button>
@@ -1532,7 +1611,7 @@ function showTaskReminder(t, overdue) {
   card.querySelector('[data-r="close"]').addEventListener('click', () => card.remove());
   stack.prepend(card);
   while (stack.children.length > 3) stack.lastChild.remove();
-  alertReminder(`⏰ ${title}`, `${t.title} (${t.start_time}${t.end_time ? '–' + t.end_time : ''})`, `task-${t.id}`);
+  if (alert) alertReminder(`${icon} ${title}`, line || `${t.title} (${t.start_time}${t.end_time ? '–' + t.end_time : ''})`, `task-${t.id}`);
 }
 
 // ---------------------------------------------------------------- chọn việc cần nhắc + âm báo
@@ -1543,7 +1622,8 @@ function remindOffSet() {
   try { return new Set(JSON.parse(localStorage.getItem('lifecare_remind_off') || '[]')); } catch (e) { return new Set(); }
 }
 function saveRemindOff(set) {
-  try { localStorage.setItem('lifecare_remind_off', JSON.stringify([...set].slice(-500))); } catch (e) {}
+  try { localStorage.setItem('lifecare_remind_off', JSON.stringify([...set].slice(-100))); } catch (e) {}
+  uploadRemindOff();
 }
 const remindSoundOn = () => { try { return localStorage.getItem('lifecare_remind_sound') !== '0'; } catch (e) { return true; } };
 
@@ -1555,6 +1635,7 @@ const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').mat
  * và rung, kể cả khi đang mở ứng dụng. Nếu chưa được phép gửi thông báo thì phát tiếng chuông ngắn.
  */
 async function alertReminder(title, body, tag) {
+  if (quietNow()) return;
   const sound = remindSoundOn();
   const shown = await browserNotify(title, body, tag, { force: sound, sound });
   if (sound && !shown) playReminderChime();
@@ -1614,7 +1695,9 @@ function updateRemindSoundNote() {
   let extra = '';
   if (st.remind_tasks === 0) extra = ' ' + L('⚠️ Nhắc công việc đang tắt trong Cài đặt.', '⚠️ Task reminders are turned off in Settings.');
   else if (inQuietHours(st)) extra = ' ' + L(`🌙 Đang trong giờ yên lặng (${st.quiet_hours_start}–${st.quiet_hours_end}) nên tạm không nhắc.`, `🌙 Quiet hours (${st.quiet_hours_start}–${st.quiet_hours_end}): reminders are paused.`);
-  el.textContent = msg + ' ' + L('Nhắc việc hoạt động khi LifeCare đang mở (kể cả chạy nền).', 'Reminders work while LifeCare is open (including in the background).') + extra;
+  el.textContent = msg + ' ' + (pushGrace()
+    ? L('Máy chủ cũng nhắc thiết bị này khi bạn đã tắt LifeCare.', 'The server also reminds this device when LifeCare is closed.')
+    : L('Nhắc việc chỉ chạy khi LifeCare đang mở. Muốn được nhắc cả khi tắt app, bật "Nhắc cả khi đã tắt app" trong Cài đặt.', 'Reminders only run while LifeCare is open. To get them when it is closed, turn on reminders when closed in Settings.')) + extra;
 }
 
 async function renderTodayReminderPicker() {
@@ -1696,7 +1779,7 @@ function bindTodayReminderPicker() {
 
 function notifyFeasibilityOncePerDay(alerts) {
   const s = AppState.settings || {};
-  if (!alerts.length || s.remind_overdue === 0) return;
+  if (!alerts.length || s.remind_overdue === 0 || quietNow()) return; // giờ yên tĩnh: để lần sau
   const key = 'lifecare_feasibility_notified';
   if (localStorage.getItem(key) === todayLocal()) return;
   localStorage.setItem(key, todayLocal());
@@ -1711,11 +1794,17 @@ function notifyFeasibilityOncePerDay(alerts) {
 async function browserNotify(title, body, tag, { force = false, sound = false } = {}) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return false;
   if (!document.hidden && !force) return false;
+  if (tag !== 'lifecare-test' && quietNow()) return false; // chỉ nút "Thử âm báo" do người dùng bấm mới được qua
   const opts = { body, tag, icon: '/icons/icon-192.svg', badge: '/icons/icon-192.svg', silent: !sound, renotify: sound, requireInteraction: sound };
   if (sound) opts.vibrate = [250, 120, 250];
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) { await reg.showNotification(title, opts); return true; }
+    if (reg) {
+      // Đóng thông báo cũ cùng loại trước, để lần nhắc lại vẫn hiện và kêu trên mọi máy
+      try { (await reg.getNotifications({ tag })).forEach(n => n.close()); } catch (e) {}
+      await reg.showNotification(title, opts);
+      return true;
+    }
   } catch (e) {}
   try { new Notification(title, opts); return true; } catch (e) { return false; }
 }
@@ -1742,10 +1831,15 @@ function updateNotifPermissionText() {
 function startReminderEngine() {
   if (Reminders.timer) return;
   Reminders.timer = setInterval(checkReminders, 30000);
-  setInterval(refreshReminderTasks, 5 * 60000); // lấy lại danh sách việc hôm nay định kỳ
+  // Định kỳ lấy lại cài đặt (giờ yên tĩnh có thể vừa đổi trên máy khác) rồi danh sách việc hôm nay
+  setInterval(() => { if (AppState.token) loadReminderSettings().then(refreshReminderTasks); }, 5 * 60000);
+  // Điện thoại tạm dừng bộ đếm khi app chạy nền: quay lại app thì kiểm tra ngay
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && AppState.token) loadReminderSettings().then(() => { refreshReminderTasks(); Water.check(); Cheer.check(); }); });
+  navigator.serviceWorker?.addEventListener('message', e => { if (e.data && e.data.type === 'lifecare-push') onPushShown(e.data); });
 }
 
 function afterLoginInit() {
+  if (typeof PushUI !== 'undefined') PushUI.refresh();
   loadReminderSettings().then(refreshReminderTasks);
   refreshGoalOptions(true);
 }

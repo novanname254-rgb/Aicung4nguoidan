@@ -4,6 +4,7 @@
  * iPhone / iPad: chỉ dùng được khi đã "Thêm vào Màn hình chính" (iOS 16.4 trở lên).
  */
 const PushUI = (() => {
+  let active = false; // máy chủ đang nhắc được thiết bị này
   const $ = id => document.getElementById(id);
   const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const ios = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -30,6 +31,7 @@ const PushUI = (() => {
   }
 
   function render(state, text) {
+    active = state === 'on';
     const st = $('pushStatusText'), on = $('btnPushEnable'), off = $('btnPushDisable'), test = $('btnPushTest');
     if (!st) return;
     st.textContent = text;
@@ -112,5 +114,5 @@ const PushUI = (() => {
     $('btnPushTest')?.addEventListener('click', test);
   });
 
-  return { refresh };
+  return { refresh, isOn: () => active };
 })();

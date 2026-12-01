@@ -148,7 +148,9 @@ Cần đủ 3 phần:
 2. **Dịch vụ hẹn giờ bên ngoài** (VD cron-job.org), vì máy chủ serverless không tự chạy: gọi `GET https://<tên-miền>/api/push/tick` mỗi 5 phút, kèm header `Authorization: Bearer <CRON_SECRET>`. Cron của gói Vercel Hobby chỉ chạy một lần mỗi ngày nên không đủ. Kết quả đúng là HTTP 200 với `{"success":true,"sent":…,"failed":…,"devices":…}`. 401 là sai `CRON_SECRET`; `reason` báo VAPID key thiếu hoặc sai; `failed` lớn hơn 0 thì xem log Vercel.
 3. **Bật trên từng thiết bị:** đăng nhập (không dùng tài khoản khách) → Cài đặt → "Nhắc cả khi đã tắt app" → Bật → Gửi thử. Trên iPhone, phải "Thêm vào Màn hình chính" trước (iOS 16.4 trở lên).
 
-Chỉ những việc có giờ bắt đầu mới được nhắc, và không nhắc trong giờ yên tĩnh.
+Không gửi gì trong giờ yên tĩnh (trừ khi người dùng tự bấm "Gửi thử"); thông báo đang chờ máy có mạng cũng hết hạn trước khi vào giờ yên tĩnh. Mỗi lần hẹn giờ gọi, máy chủ kiểm tra:
+- **Công việc** có giờ bắt đầu và chưa xong: lặp lại theo "Nhắc lại nếu chưa xác nhận hoàn thành" (5–60 phút) từ lúc bắt đầu đến khi xong hoặc hết giờ. Hết giờ mà chưa xong thì hỏi han nhẹ nhàng, tối đa 3 lần trong 1 giờ, cách nhau ít nhất 15 phút. Muốn nhắc 5 phút/lần thì dịch vụ hẹn giờ cũng phải gọi 5 phút/lần. Việc đã bỏ tích trong danh sách nhắc thì không nhắc.
+- **Uống nước** và **lời chúc, câu đùa, động lực**: theo "Tần suất thông báo" và giờ thức của người dùng. Kho câu và giờ gửi nằm trong `server/reminders.js`. Ngày người dùng ghi căng thẳng cao hoặc tâm trạng xấu thì chỉ gửi câu nhẹ nhàng.
 
 ### Prerequisites
 - Node.js (v18+ recommended)

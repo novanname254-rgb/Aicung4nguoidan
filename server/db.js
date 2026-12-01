@@ -50,6 +50,8 @@ const SCHEMA = `
     remind_tasks INTEGER DEFAULT 1,
     remind_repeat_minutes INTEGER DEFAULT 15,
     remind_overdue INTEGER DEFAULT 1,
+    remind_cheer INTEGER DEFAULT 1,
+    remind_off TEXT,
     notification_frequency TEXT DEFAULT 'normal',
     updated_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -244,6 +246,7 @@ const SCHEMA = `
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     sent_at TEXT NOT NULL,
+    times INTEGER DEFAULT 1,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
