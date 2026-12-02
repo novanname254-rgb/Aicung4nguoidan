@@ -16,6 +16,7 @@ const { generateLLMReply, isLLMConfigured, aiStatus, cleanTaskFields } = require
 const { checkGoal } = require('./server/goal-check');
 const Conv = require('./server/conversations');
 const Push = require('./server/push');
+const Insights = require('./server/insights');
 
 /**
  * Chặn mục tiêu / công việc phi thực tế ở mọi nơi tạo hoặc sửa (không chỉ trong khung chat AI).
@@ -1508,6 +1509,21 @@ async function routeRequest(req, res) {
         return sendJSON(res, 200, { success: true, ...recs });
       }
 
+      // Trợ lý AI gợi ý hôm nay: nối điểm Thân & tâm với lịch (server/insights.js)
+      if (pathname === '/api/insights/today' && method === 'GET') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        return sendJSON(res, 200, { success: true, insight: await Insights.todayInsight(db, user, tz, lang) });
+      }
+
+      // Áp dụng đề xuất của AI (tạo / dời / xoá việc), trả về dữ liệu để hoàn tác
+      if (pathname === '/api/insights/apply' && method === 'POST') {
+        const user = await getAuthUser(req);
+        if (!user) return sendJSON(res, 401, { success: false, message: 'Unauthorized.' });
+        const body = await parseBody(req);
+        return sendJSON(res, 200, { success: true, ...(await Insights.applyPlan(db, user, body, tz)) });
+      }
+
       // Feature #5: Weekly Personal Report API
       if (pathname === '/api/reports/weekly' && method === 'GET') {
         const user = await getAuthUser(req);
@@ -2040,7 +2056,10 @@ async function routeRequest(req, res) {
           const dayTasks = await db.prepare("SELECT * FROM tasks WHERE user_id = ? AND date = ? AND status != 'completed'").all(user.id, body.date);
           const affected = dayTasks.filter(t => allDay || !t.start_time || !t.end_time || (t.start_time < body.end_time && t.end_time > body.start_time));
           const disruption = await db.prepare('SELECT * FROM disruptions WHERE id = ?').get(id);
-          return sendJSON(res, 201, { success: true, disruption, affectedTasks: affected });
+          // Nghỉ học là có thêm giờ trống, không cần dời việc
+          const replan = body.ai_replan !== false && body.kind !== 'class_off' && affected.length
+            ? await Insights.replanAfterDisruption(db, user, tz, disruption, affected, lang) : null;
+          return sendJSON(res, 201, { success: true, disruption, affectedTasks: affected, replan });
         }
 
         const disId = pathname.split('/')[3];

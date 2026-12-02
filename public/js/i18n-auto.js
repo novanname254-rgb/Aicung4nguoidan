@@ -25,6 +25,9 @@
     ['Ngôn ngữ', 'Language'],
     ['Giao diện', 'Theme'],
     ['Tạo tài khoản', 'Create account'],
+    ['Đăng ký giữ dữ liệu', 'Register to keep data'],
+    ['Phân tích theo thời gian thực', 'Real-time analysis'],
+    ['Đang xem lịch và trạng thái của bạn…', 'Looking at your schedule and how you feel…'],
     ['Cập nhật trạng thái', 'Update how you feel'],
     ['Xem chi tiết sức khoẻ', 'See health details'],
     ['Làm đúng việc với nhịp vừa sức, đều đặn mỗi ngày, quan trọng hơn làm thật nhiều.', 'Doing the right things at a steady, manageable pace every day matters more than doing a lot.'],
@@ -310,7 +313,7 @@
 
     // ---------------------------------------------------------------- Gián đoạn
     ['Báo gián đoạn lịch trình', 'Report a schedule disruption'],
-    ['AI sẽ cân nhắc ưu tiên, hạn chót và thời gian còn lại để xếp lại, không đơn giản dồn hết sang ngày mai.', 'AI weighs priority, deadlines and remaining time to re-plan, instead of just pushing everything to tomorrow.'],
+    ['AI tự đề xuất giờ mới cho các việc bị ảnh hưởng theo ưu tiên, hạn chót và năng lượng hôm nay của bạn. Bạn xem lại rồi bấm áp dụng.', 'AI proposes new times for the affected tasks based on priority, deadlines and your energy today. Review, then apply.'],
     ['Loại gián đoạn', 'Disruption type'],
     ['Sự cố (ốm, hỏng xe, việc gia đình...)', 'Incident (illness, broken bike, family matter...)'],
     ['Nghỉ học / lớp bị huỷ', 'Day off / class cancelled'],
@@ -326,7 +329,7 @@
     ['Đến', 'To'],
     ['(việc phát sinh là gì, mất bao lâu, hạn khi nào...)', '(what came up, how long it takes, when it is due...)'],
     ['VD: Phải làm bài tập nhóm gấp khoảng 2 tiếng, nộp tối thứ 6', 'e.g. Urgent group assignment, about 2 hours, due Friday night'],
-    ['Nhờ AI sắp xếp lại các việc bị ảnh hưởng ngay', 'Ask AI to re-plan the affected tasks now'],
+    ['✨ AI tự dời các việc bị ảnh hưởng theo năng lượng hôm nay', '✨ AI re-plans the affected tasks around your energy today'],
     ['Lưu gián đoạn', 'Save disruption'],
 
     // ---------------------------------------------------------------- Kiểm tra nhanh hằng ngày
