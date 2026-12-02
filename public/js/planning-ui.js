@@ -1465,13 +1465,14 @@ async function loadGoalAlerts() {
             <div class="goal-bar small"><div class="goal-bar-fill" style="width:${g.progress.percent}%"></div></div>
             <strong>${g.progress.percent}%</strong>
           </div>`).join('')}
-        ${alerts.map(g => `<div class="feasibility lvl-${g.progress.feasibility.level}">⚠️ <strong>${escapeHTML(g.title)}:</strong> ${escapeHTML(g.progress.feasibility.message)}
+        ${alerts.map(g => `<div class="feasibility lvl-${g.progress.feasibility.level}" data-goal-id="${g.id}">⚠️ <strong>${escapeHTML(g.title)}:</strong> ${escapeHTML(g.progress.feasibility.message)}
           <div class="ai-fix">
             <button type="button" class="btn-ai" data-fix-goal="${g.id}" aria-label="${escapeHTML(L(`Nhờ AI xử lý mục tiêu ${g.title}`, `Ask AI to fix the goal ${g.title}`))}"><span class="btn-ai-spark" aria-hidden="true">✨</span>${L('Nhờ AI xử lý', 'Ask AI to fix it')}</button>
             <small>${L('AI xem hạn chót và giờ trống, rồi giúp bạn điều chỉnh kế hoạch.', 'AI checks your deadline and free time, then helps adjust the plan.')}</small>
           </div></div>`).join('')}
       </div>`;
     document.getElementById('dashOpenGoals').addEventListener('click', () => navigateToView('goals'));
+    if (typeof dedupeGoalAlerts === 'function') dedupeGoalAlerts(); // thẻ AI đã nói về mục tiêu này thì không lặp lại ở đây
     box.querySelectorAll('[data-fix-goal]').forEach(b => b.addEventListener('click', () => {
       const g = active.find(x => x.id === b.dataset.fixGoal);
       sendAiMessage(L(
@@ -1494,6 +1495,8 @@ async function openDisruptionModal(date) {
   document.getElementById('disStart').value = minToHM(Math.min(now.getHours() * 60, 22 * 60));
   document.getElementById('disEnd').value = minToHM(Math.min(now.getHours() * 60 + 120, 23 * 60 + 59));
   document.getElementById('disNote').value = '';
+  document.getElementById('disruptionForm').hidden = false;
+  document.getElementById('disReplanBox').hidden = true;
   openModal('disruptionModal');
   const box = document.getElementById('disUpcomingList');
   box.innerHTML = '';
@@ -1522,6 +1525,61 @@ async function deleteDisruption(id) {
     if (AppState.activeView === 'planner') renderCalendar();
     if (AppState.activeView === 'routine') loadRoutine({ silent: true });
   } catch (err) { showToast(err.message, 'error'); }
+}
+
+/** Đề xuất dời lịch sau gián đoạn (server/insights.js replanAfterDisruption), có nút áp dụng ngay và hoàn tác. */
+function showReplanProposal(replan, askChat) {
+  const box = document.getElementById('disReplanBox');
+  document.getElementById('disruptionForm').hidden = true;
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="replan-head">
+      <span class="ai-insight-badge" aria-hidden="true">✨</span>
+      <div>
+        <strong>${L('AI đã xếp lại giúp bạn', 'AI has re-planned for you')}</strong>
+        <p>${escapeHTML(replan.summary)}</p>
+      </div>
+    </div>
+    <ul class="ai-insight-list"></ul>
+    ${replan.missing.length ? `<p class="muted-text">${escapeHTML(L(`Chưa tìm được giờ trống cho: ${replan.missing.map(t => t.title).join(', ')}. Bạn có thể nhờ AI trong chat.`, `No free time found for: ${replan.missing.map(t => t.title).join(', ')}. Ask AI in the chat.`))}</p>` : ''}
+    <div class="btn-row replan-actions">
+      <button type="button" class="btn btn-primary" data-r="apply">✓ ${L('Áp dụng ngay', 'Apply now')}</button>
+      <button type="button" class="btn btn-secondary" data-r="chat">${L('Nhờ AI chỉnh trong chat', 'Adjust with AI chat')}</button>
+      <button type="button" class="btn btn-ghost" data-r="later">${L('Để sau', 'Later')}</button>
+    </div>`;
+  renderPlanList(box.querySelector('ul'), { moves: replan.moves });
+  box.querySelector('[data-r="apply"]').addEventListener('click', async e => {
+    e.currentTarget.disabled = true;
+    const res = await applyAiPlan({ moves: replan.moves.map(m => ({ task_id: m.task_id, to: m.to })) });
+    closeModal('disruptionModal');
+    if (!res) return;
+    refreshAfterPlanChange();
+    showUndoToast(L(`Đã dời ${res.moved.length} việc.`, `Moved ${res.moved.length} task(s).`), async () => { await undoAiPlan(res.undo); refreshAfterPlanChange(); });
+  });
+  box.querySelector('[data-r="chat"]').addEventListener('click', () => { closeModal('disruptionModal'); askChat(); });
+  box.querySelector('[data-r="later"]').addEventListener('click', () => {
+    closeModal('disruptionModal');
+    showToast(L('Đã ghi gián đoạn. Các việc vẫn giữ giờ cũ.', 'Disruption saved. Tasks keep their times.'));
+  });
+}
+
+function refreshAfterPlanChange() {
+  if (AppState.activeView === 'dashboard') loadDashboard();
+  if (AppState.activeView === 'planner') renderCalendar();
+  if (AppState.activeView === 'routine') loadRoutine({ silent: true });
+  refreshReminderTasks();
+}
+
+/** Thông báo nhỏ có nút Hoàn tác (tự tắt sau 8 giây). */
+function showUndoToast(message, onUndo) {
+  const container = document.getElementById('toastContainer');
+  if (!container) return;
+  const toast = document.createElement('div');
+  toast.className = 'toast toast-guest';
+  toast.innerHTML = `<span aria-hidden="true">✓</span><span>${escapeHTML(message)}</span><button type="button" class="btn btn-secondary small">${L('Hoàn tác', 'Undo')}</button>`;
+  toast.querySelector('button').addEventListener('click', () => { toast.remove(); onUndo(); });
+  container.appendChild(toast);
+  setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 8000);
 }
 
 // ================================================================ TÂM LÝ NỀN
@@ -2019,25 +2077,32 @@ function bindPlanningUI() {
       end_time: allDay ? null : document.getElementById('disEnd').value,
       note: document.getElementById('disNote').value.trim()
     };
+    const aiReplan = document.getElementById('disAiReplan').checked;
+    body.ai_replan = aiReplan;
     try {
       const res = await apiRequest('/api/disruptions', { method: 'POST', body: JSON.stringify(body) });
-      closeModal('disruptionModal');
       const affected = res.affectedTasks || [];
-      showToast(L(`Đã ghi gián đoạn. ${affected.length} việc bị ảnh hưởng.`, `Saved. ${affected.length} tasks affected.`));
-      if (AppState.activeView === 'planner') renderCalendar();
-      if (AppState.activeView === 'routine') loadRoutine({ silent: true });
-      if (document.getElementById('disAiReplan').checked && (affected.length || body.kind === 'new_work')) {
+      refreshAfterPlanChange();
+      const askChat = () => {
         const when = allDay ? L('cả ngày', 'all day') : `${body.start_time}–${body.end_time}`;
         const affectedList = affected.map(t => `"${t.title}" (id ${t.id})`).join(', ');
         sendAiMessage(L(
           `Mình vừa khai báo gián đoạn: ${DISRUPTION_META[body.kind].label} ngày ${fmtDMY(body.date)} (${when})${body.note ? '. ' + body.note : ''}. ` +
           (affected.length ? `Các việc bị ảnh hưởng: ${affectedList}. ` : '') +
-          'Hãy xếp lại giúp mình theo mức ưu tiên và hạn chót.',
+          'Hãy xếp lại giúp mình theo mức ưu tiên, hạn chót và năng lượng hôm nay.',
           `I just reported a disruption: ${DISRUPTION_META[body.kind].label} on ${fmtDMY(body.date)} (${when})${body.note ? '. ' + body.note : ''}. ` +
           (affected.length ? `Affected tasks: ${affectedList}. ` : '') +
-          'Please re-plan them by priority and deadline.'
+          'Please re-plan them by priority, deadline and my energy today.'
         ), { intent: 'disruption' });
+      };
+      // AI đã có phương án dời cụ thể: hiện ngay trong hộp thoại để xem và áp dụng
+      if (aiReplan && res.replan && res.replan.moves.length) {
+        showReplanProposal(res.replan, askChat);
+        return;
       }
+      closeModal('disruptionModal');
+      showToast(L(`Đã ghi gián đoạn. ${affected.length} việc bị ảnh hưởng.`, `Saved. ${affected.length} tasks affected.`));
+      if (aiReplan && (affected.length || body.kind === 'new_work')) askChat();
     } catch (err) { showToast(err.message, 'error'); }
   });
 

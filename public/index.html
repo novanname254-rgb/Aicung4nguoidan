@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261202c" />
+  <link rel="stylesheet" href="/css/style.css?v=20261202h" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -184,6 +184,15 @@
         </button>
       </nav>
 
+      <!-- Tài khoản khách: mọi thông tin về khách chỉ nằm ở đây (đáy sidebar) -->
+      <div class="sidebar-guest" id="sidebarGuest" hidden>
+        <p class="sidebar-guest-text" id="guestTipText"></p>
+        <div class="sidebar-guest-actions">
+          <button type="button" class="btn btn-primary small" id="guestRegisterBtn">Đăng ký giữ dữ liệu</button>
+          <button type="button" class="link-btn" id="guestLoginBtn">Đăng nhập</button>
+        </div>
+      </div>
+
       <!-- Sidebar User Profile Footer -->
       <div class="sidebar-footer">
         <div class="user-mini-card">
@@ -214,18 +223,6 @@
             <span>Tạo lịch trình</span>
           </button>
 
-          <!-- Đang dùng tài khoản khách: badge nhỏ, rê chuột / bấm để xem giải thích -->
-          <div class="guest-badge" id="guestBadge" hidden>
-            <button type="button" class="guest-badge-btn" id="guestBadgeBtn" aria-expanded="false" aria-controls="guestTip" aria-label="Tài khoản khách">
-              <span aria-hidden="true">👤</span><span class="guest-badge-label">Khách</span>
-            </button>
-            <div class="guest-tip" id="guestTip" hidden>
-              <p><strong id="guestTipTitle"></strong></p>
-              <p id="guestTipText"></p>
-              <button type="button" class="btn btn-primary small" id="guestRegisterBtn">Tạo tài khoản</button>
-            </div>
-          </div>
-
           <!-- Notification Bell -->
           <button class="btn-icon" id="notifBellBtn" title="Thông báo" aria-label="Thông báo">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -242,6 +239,11 @@
                 <div class="name" id="menuUserName">LifeCare</div>
                 <div class="email" id="menuUserEmail"></div>
               </div>
+              <!-- Điện thoại không có sidebar: lối đăng ký của khách nằm trong menu tài khoản -->
+              <button type="button" class="user-menu-item menu-guest-register" id="menuGuestRegister" role="menuitem" hidden>
+                <span class="umi-icon" aria-hidden="true">👤</span>
+                <span class="umi-label">Đăng ký giữ dữ liệu</span>
+              </button>
               <button type="button" class="user-menu-item" id="langSwitchBtn" role="menuitem">
                 <span class="umi-icon" id="currentLangFlag" aria-hidden="true">🇻🇳</span>
                 <span class="umi-label">Ngôn ngữ</span>
@@ -278,6 +280,8 @@
 
       <!-- PAGE CONTENT SECTIONS -->
       <main class="page-content">
+        <!-- Cảnh báo cần để ý (VD mục tiêu có nguy cơ trễ hạn): nằm trong luồng trang, không che nội dung -->
+        <div class="inline-alerts" id="inlineAlerts" aria-live="polite"></div>
         <!-- Tab con của mục đang mở (VD: Lịch → Công việc / Thời gian biểu cố định) -->
         <div class="view-subtabs" id="viewSubtabs" role="tablist" hidden></div>
         <!-- ============================================== -->
@@ -296,15 +300,24 @@
             </div>
           </div>
 
-          <!-- Khách: một dòng khuyên đăng ký, chỉ ở trang Hôm nay, tắt được -->
-          <div class="guest-notice" id="guestNotice" role="note" hidden>
-            <p id="guestNoticeText"></p>
-            <div class="guest-notice-actions">
-              <button type="button" class="btn btn-primary small" id="guestNoticeRegister">Đăng ký</button>
-              <button type="button" class="btn btn-ghost small" id="guestNoticeLogin">Đăng nhập</button>
-              <button type="button" class="guest-notice-close" id="guestNoticeClose" aria-label="Ẩn lời khuyên">✕</button>
+          <!-- Trợ lý AI gợi ý hôm nay: 3 tầng (thẻ ngữ cảnh / phân tích / hành động), dữ liệu từ server/insights.js -->
+          <section class="card ai-insight" id="aiInsightCard" aria-labelledby="aiInsightTitle" aria-live="polite" hidden>
+            <header class="ai-insight-head">
+              <span class="ai-insight-badge" aria-hidden="true">✨</span>
+              <div class="ai-insight-heading">
+                <p class="ai-insight-kicker">Trợ lý AI <span aria-hidden="true">•</span> <span class="ai-live">Phân tích theo thời gian thực</span></p>
+                <h3 class="ai-insight-title" id="aiInsightTitle">Đang xem lịch và trạng thái của bạn…</h3>
+              </div>
+              <div class="ai-insight-tags" id="aiInsightTags"></div>
+            </header>
+            <p class="ai-insight-scenario" id="aiInsightBadge" hidden></p>
+            <div class="ai-insight-body">
+              <p class="ai-insight-text" id="aiInsightText"></p>
+              <p class="ai-insight-proposal" id="aiInsightProposal" hidden></p>
+              <ul class="ai-insight-list" id="aiInsightList" hidden></ul>
             </div>
-          </div>
+            <div class="ai-insight-actions" id="aiInsightActions"></div>
+          </section>
 
           <!-- Nhắc điểm danh (ẩn khi hôm nay đã điểm danh) -->
           <div class="proactive-checkin-banner" id="proactiveBanner">
@@ -353,6 +366,8 @@
                     <p class="bm-reason" id="wellbeingReason" hidden></p>
                   </div>
                 </div>
+                <!-- Điểm này tác động lên lịch thế nào (cùng ngưỡng với server/insights.js) -->
+                <p class="bm-impact" id="wellbeingImpact" hidden></p>
                 <dl class="bm-stats">
                   <div class="bm-row body"><dt data-i18n="bmSleep">Giấc ngủ</dt><dd id="dashSleepDuration">--</dd><span class="bm-bar"><i id="bmSleepBar"></i></span></div>
                   <div class="bm-row body"><dt data-i18n="bmEnergy">Năng lượng</dt><dd id="bmEnergy">--</dd><span class="bm-bar"><i id="bmEnergyBar"></i></span></div>
@@ -1313,7 +1328,7 @@
       <div class="modal-header">
         <div>
           <h3>⚠️ Báo gián đoạn lịch trình</h3>
-          <p style="font-size: 0.8rem; color: var(--text-muted);">AI sẽ cân nhắc ưu tiên, hạn chót và thời gian còn lại để xếp lại, không đơn giản dồn hết sang ngày mai.</p>
+          <p style="font-size: 0.8rem; color: var(--text-muted);">AI tự đề xuất giờ mới cho các việc bị ảnh hưởng theo ưu tiên, hạn chót và năng lượng hôm nay của bạn. Bạn xem lại rồi bấm áp dụng.</p>
         </div>
         <button class="modal-close" data-close-modal="disruptionModal">✕</button>
       </div>
@@ -1344,10 +1359,12 @@
           <label>Mô tả <small>(việc phát sinh là gì, mất bao lâu, hạn khi nào...)</small></label>
           <textarea id="disNote" class="form-control" maxlength="500" placeholder="VD: Phải làm bài tập nhóm gấp khoảng 2 tiếng, nộp tối thứ 6"></textarea>
         </div>
-        <label class="inline-check" style="margin-bottom: 14px;"><input type="checkbox" id="disAiReplan" checked /> Nhờ AI sắp xếp lại các việc bị ảnh hưởng ngay</label>
+        <label class="inline-check" style="margin-bottom: 14px;"><input type="checkbox" id="disAiReplan" checked /> ✨ AI tự dời các việc bị ảnh hưởng theo năng lượng hôm nay</label>
         <div id="disUpcomingList"></div>
         <button type="submit" class="btn btn-primary" style="width: 100%;">Lưu gián đoạn</button>
       </form>
+      <!-- Sau khi lưu: đề xuất dời lịch của AI -->
+      <div class="replan-box" id="disReplanBox" hidden></div>
     </div>
   </div>
 
@@ -1523,18 +1540,18 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261202c"></script>
-  <script src="/js/i18n-auto.js?v=20261202c"></script>
-  <script src="/js/mood-ui.js?v=20261202c"></script>
-  <script src="/js/wellbeing.js?v=20261202c"></script>
-  <script src="/js/app.js?v=20261202c"></script>
-  <script src="/js/planning-ui.js?v=20261202c"></script>
-  <script src="/js/chat-forms.js?v=20261202c"></script>
-  <script src="/js/create-studio.js?v=20261202c"></script>
-  <script src="/js/ai-sessions.js?v=20261202c"></script>
-  <script src="/js/ai-bubble.js?v=20261202c"></script>
-  <script src="/js/onboarding.js?v=20261202c"></script>
-  <script src="/js/push-ui.js?v=20261202c"></script>
-  <script src="/js/tour.js?v=20261202c"></script>
+  <script src="/js/i18n.js?v=20261202h"></script>
+  <script src="/js/i18n-auto.js?v=20261202h"></script>
+  <script src="/js/mood-ui.js?v=20261202h"></script>
+  <script src="/js/wellbeing.js?v=20261202h"></script>
+  <script src="/js/app.js?v=20261202h"></script>
+  <script src="/js/planning-ui.js?v=20261202h"></script>
+  <script src="/js/chat-forms.js?v=20261202h"></script>
+  <script src="/js/create-studio.js?v=20261202h"></script>
+  <script src="/js/ai-sessions.js?v=20261202h"></script>
+  <script src="/js/ai-bubble.js?v=20261202h"></script>
+  <script src="/js/onboarding.js?v=20261202h"></script>
+  <script src="/js/push-ui.js?v=20261202h"></script>
+  <script src="/js/tour.js?v=20261202h"></script>
 </body>
 </html>

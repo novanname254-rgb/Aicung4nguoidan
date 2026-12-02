@@ -401,7 +401,7 @@ function bindUserMenu() {
     const open = menu.hidden;
     menu.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
-    if (open) menu.querySelector('.user-menu-item')?.focus();
+    if (open) menu.querySelector('.user-menu-item:not([hidden])')?.focus();
   });
   document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) closeUserMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { closeUserMenu(); btn.focus(); } });
@@ -453,9 +453,6 @@ function navigateToView(viewName) {
 }
 
 function updateUserUI() {
-  const badge = document.getElementById('guestBadge');
-  if (badge) badge.hidden = !(AppState.user && AppState.user.is_guest);
-  toggleGuestTip(false);
   renderGuestInfo();
   if (!AppState.user) return;
   document.getElementById('sidebarUserName').innerText = AppState.user.full_name;
@@ -487,52 +484,51 @@ function guestLeftText() {
 
 const guestLabel = () => L(`Khách ${guestCode()} · ${guestLeftText()}`, `Guest ${guestCode()} · ${guestLeftText()}`);
 
-/** Đã ẩn lời khuyên: ẩn luôn đến khi còn 2 ngày, từ đó mỗi ngày nhắc lại một lần. */
-const guestNoticeKey = () => `${AppState.user.id}:${guestDaysLeft() <= 2 ? todayLocal() : 'early'}`;
-
-/** Thông tin tài khoản khách: ô giải thích ở badge và dòng khuyên đăng ký ở trang Hôm nay. */
+/** Thông tin tài khoản khách: chỉ ở đáy sidebar (điện thoại: một mục trong menu tài khoản). Không chèn banner vào trang. */
 function renderGuestInfo() {
-  const notice = document.getElementById('guestNotice');
-  if (!notice) return;
-  if (!(AppState.user && AppState.user.is_guest)) { notice.hidden = true; return; }
+  const box = document.getElementById('sidebarGuest');
+  const menuItem = document.getElementById('menuGuestRegister');
+  const isGuest = !!(AppState.user && AppState.user.is_guest);
+  if (box) box.hidden = !isGuest;
+  if (menuItem) menuItem.hidden = !isGuest;
+  if (!isGuest || !box) return;
   const at = new Date(Number(AppState.user.guest_expires_at));
   const two = n => String(n).padStart(2, '0');
   const end = `${two(at.getHours())}:${two(at.getMinutes())} ${two(at.getDate())}/${two(at.getMonth() + 1)}`;
-  document.getElementById('guestTipTitle').textContent = guestLabel();
   document.getElementById('guestTipText').textContent = L(
-    `Dữ liệu được lưu tạm đến ${end}, chỉ dùng được trên thiết bị này và bị xoá khi đăng xuất. Đăng ký để giữ lại dữ liệu này.`,
-    `Your data is kept until ${end}, works only on this device and is deleted when you sign out. Register to keep it.`);
-  document.getElementById('guestNoticeText').textContent = L(
-    `💡 Bạn đang dùng tài khoản khách (${guestLeftText()}). Nên đăng ký để giữ lại dữ liệu này, hoặc đăng nhập nếu đã có tài khoản.`,
-    `💡 You’re using a guest account (${guestLeftText()}). Register to keep this data, or sign in if you already have an account.`);
-  notice.classList.toggle('urgent', guestDaysLeft() <= 2);
-  let dismissed = null;
-  try { dismissed = localStorage.getItem('lifecare_guest_notice'); } catch (e) { /* bỏ qua */ }
-  notice.hidden = dismissed === guestNoticeKey();
+    `Tài khoản khách: dữ liệu lưu tạm đến ${end}, chỉ trên thiết bị này.`,
+    `Guest account: data kept until ${end}, on this device only.`);
+  box.classList.toggle('urgent', guestDaysLeft() <= 2);
 }
 
-/** Badge "Khách" trên thanh đầu trang: rê chuột / bấm để xem giải thích. */
-function toggleGuestTip(open) {
-  const tip = document.getElementById('guestTip');
-  if (!tip) return;
-  tip.hidden = !open;
-  document.getElementById('guestBadgeBtn').setAttribute('aria-expanded', String(open));
+/**
+ * Khách vừa làm việc cần giữ lâu (xuất dữ liệu, nhờ AI, áp dụng gợi ý): lúc này mới khuyên đăng ký,
+ * mỗi loại một lần trong phiên, bằng một thông báo nhỏ tự tắt.
+ */
+const guestNudged = new Set();
+function guestNudge(reason) {
+  if (!(AppState.user && AppState.user.is_guest) || guestNudged.has(reason)) return;
+  guestNudged.add(reason);
+  const text = {
+    export: L('Muốn giữ dữ liệu này lâu dài? Đăng ký để không mất khi hết hạn khách.', 'Want to keep this data? Register so it isn’t lost when the guest account expires.'),
+    ai: L('Đăng ký để AI nhớ lịch sử trò chuyện và lịch của bạn lâu dài.', 'Register so the AI keeps your chats and schedule for good.'),
+    save: L(`Đã lưu vào lịch. Tài khoản khách ${guestLeftText()}, đăng ký để giữ lại.`, `Saved. Guest account: ${guestLeftText()}. Register to keep it.`)
+  }[reason];
+  const container = document.getElementById('toastContainer');
+  if (!container || !text) return;
+  const toast = document.createElement('div');
+  toast.className = 'toast toast-guest';
+  toast.innerHTML = `<span aria-hidden="true">💡</span><span>${escapeHTML(text)}</span><button type="button" class="btn btn-primary small">${L('Đăng ký', 'Register')}</button>`;
+  toast.querySelector('button').addEventListener('click', () => { toast.remove(); openAuthFrom('showRegisterLink'); });
+  container.appendChild(toast);
+  setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 8000);
 }
 
-function bindGuestBadge() {
-  const wrap = document.getElementById('guestBadge');
-  const btn = document.getElementById('guestBadgeBtn');
-  if (!wrap || !btn) return;
-  const tipOpen = () => !document.getElementById('guestTip').hidden;
-  // Chuột: rê vào là hiện. Cảm ứng / bàn phím: bấm để mở, bấm lại để đóng.
-  wrap.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') toggleGuestTip(true); });
-  wrap.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') toggleGuestTip(false); });
-  btn.addEventListener('click', e => {
-    const mouse = e.pointerType === 'mouse';
-    toggleGuestTip(mouse || !tipOpen());
-  });
-  document.addEventListener('click', e => { if (!wrap.contains(e.target)) toggleGuestTip(false); });
-  wrap.addEventListener('keydown', e => { if (e.key === 'Escape') { toggleGuestTip(false); btn.focus(); } });
+/** Mở hộp đăng nhập / đăng ký (linkId: showRegisterLink | showLoginLink). */
+function openAuthFrom(linkId) {
+  closeUserMenu();
+  showAuthModal(true);
+  document.getElementById(linkId).click();
 }
 
 const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80';
@@ -563,19 +559,9 @@ function bindAuthEvents() {
       }
     });
   }
-  bindGuestBadge();
-  const openAuth = linkId => {
-    toggleGuestTip(false);
-    showAuthModal(true);
-    document.getElementById(linkId).click();
-  };
-  document.getElementById('guestRegisterBtn')?.addEventListener('click', () => openAuth('showRegisterLink'));
-  document.getElementById('guestNoticeRegister')?.addEventListener('click', () => openAuth('showRegisterLink'));
-  document.getElementById('guestNoticeLogin')?.addEventListener('click', () => openAuth('showLoginLink'));
-  document.getElementById('guestNoticeClose')?.addEventListener('click', () => {
-    try { localStorage.setItem('lifecare_guest_notice', guestNoticeKey()); } catch (e) { /* bỏ qua */ }
-    document.getElementById('guestNotice').hidden = true;
-  });
+  document.getElementById('guestRegisterBtn')?.addEventListener('click', () => openAuthFrom('showRegisterLink'));
+  document.getElementById('guestLoginBtn')?.addEventListener('click', () => openAuthFrom('showLoginLink'));
+  document.getElementById('menuGuestRegister')?.addEventListener('click', () => openAuthFrom('showRegisterLink'));
   const modal = document.getElementById('authModal');
   const loginForm = document.getElementById('loginForm');
   const registerForm = document.getElementById('registerForm');
@@ -799,7 +785,8 @@ async function loadDashboard() {
       document.getElementById('proactiveBanner').style.display = 'flex';
     }
 
-    // Schedule recommendations
+    // Trợ lý AI gợi ý hôm nay (đầu trang) + gợi ý cho lịch
+    loadAiInsight();
     loadScheduleRecommendations();
     loadGoalAlerts();
     maybePromptDailyCheckin(dash.healthStatus.todayCheckinCompleted);
@@ -851,6 +838,18 @@ function renderBodyMind(dash) {
   reason.textContent = [reasonText, partialText].filter(Boolean).join(' ');
   reason.hidden = !reason.textContent;
 
+  // Điểm tác động lên lịch thế nào: cùng ngưỡng với server/insights.js (thẻ "Trợ lý AI gợi ý hôm nay")
+  const impact = document.getElementById('wellbeingImpact');
+  const impactText = {
+    good: L('→ Lịch: đủ sức cho phiên tập trung tới 2 giờ.', '→ Schedule: up for a focus session of up to 2 hours.'),
+    partial: L('→ Lịch: đủ sức cho phiên tập trung tới 2 giờ.', '→ Schedule: up for a focus session of up to 2 hours.'),
+    watch: L('→ Lịch: AI chỉ xếp phiên ngắn khoảng 1 giờ.', '→ Schedule: AI only plans short sessions of about 1 hour.'),
+    rest: L('→ Lịch: AI không thêm việc, đề xuất dời việc ưu tiên thấp.', '→ Schedule: AI adds nothing new and suggests moving low-priority tasks.'),
+    overload: L('→ Lịch: AI đề xuất dời cả việc ưu tiên vừa, chỉ giữ việc quan trọng.', '→ Schedule: AI suggests moving medium-priority tasks too, keeping only what matters.')
+  }[r.level] || '';
+  impact.textContent = impactText;
+  impact.hidden = !impactText;
+
   const how = document.getElementById('wellbeingHow');
   how.hidden = r.score === null;
   if (r.score === null) return;
@@ -860,7 +859,15 @@ function renderBodyMind(dash) {
       <li class="total"><span>${L('Trung bình', 'Average')}</span><b>${r.average}</b></li>
       ${r.score < r.average ? `<li class="total"><span>${L(`Có ${r.signals.length} dấu hiệu cần chú ý: tối đa ${r.cap}`, `${r.signals.length} warning sign(s): capped at ${r.cap}`)}</span><b>${r.score}</b></li>` : ''}
     </ul>
-    <p>${L('Số việc hoàn thành không làm tăng điểm. Điểm chỉ để tham khảo, không phải chẩn đoán y khoa.', 'Finished tasks do not raise the score. It is only a guide, not a medical diagnosis.')}</p>`;
+    <p>${L('Điểm đo sức của bạn, không đo năng suất, nên làm nhiều việc không làm tăng điểm. Ngược lại, điểm quyết định cách AI xếp lịch:',
+      'The score measures your capacity, not productivity, so finishing tasks doesn’t raise it. Instead, it decides how AI plans your day:')}</p>
+    <ul class="bm-rules">
+      <li><span>${L('Từ 75', '75+')}</span><b>${L('phiên tập trung tới 2 giờ', 'focus sessions up to 2 h')}</b></li>
+      <li><span>60–74</span><b>${L('phiên ngắn khoảng 1 giờ', 'short sessions, about 1 h')}</b></li>
+      <li><span>45–59</span><b>${L('không thêm việc, dời việc ưu tiên thấp', 'no new tasks, move low priority')}</b></li>
+      <li><span>${L('Dưới 45', 'Below 45')}</span><b>${L('dời cả việc ưu tiên vừa', 'move medium priority too')}</b></li>
+    </ul>
+    <p>${L('Chỉ để tham khảo, không phải chẩn đoán y khoa.', 'Only a guide, not a medical diagnosis.')}</p>`;
 }
 
 // ---------- bộ lọc "Việc hôm nay"
@@ -924,24 +931,194 @@ function renderDashboardTasks(allTasks) {
   }).join('');
 }
 
+// ---------- Trợ lý AI gợi ý hôm nay (server/insights.js)
+// insightDone: vừa áp dụng gợi ý, giữ kết quả + nút hoàn tác đến khi người dùng bấm "Xem gợi ý mới" hoặc hoàn tác
+let insightDone = null;
+let insightSeq = 0;
+const insightDay = date => {
+  const today = todayLocal();
+  if (date === today) return L('hôm nay', 'today');
+  const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() + 1);
+  const tomorrow = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return date === tomorrow ? L('ngày mai', 'tomorrow') : date.split('-').reverse().slice(0, 2).join('/');
+};
+const insightButton = (label, cls, onClick) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.textContent = label;
+  b.addEventListener('click', onClick);
+  return b;
+};
+
+/** Danh sách việc sẽ thêm / dời. moves: [{ title, from, to, why }], creates: [{ title, date, start_time, end_time }]. */
+function renderPlanList(list, { creates = [], moves = [] }) {
+  list.innerHTML = '';
+  creates.forEach(c => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="pl-icon" aria-hidden="true">＋</span><span><b>${escapeHTML(c.title)}</b> · ${insightDay(c.date)} ${c.start_time}–${c.end_time}</span>`;
+    list.appendChild(li);
+  });
+  moves.forEach(m => {
+    const li = document.createElement('li');
+    const from = m.from && m.from.start_time ? `${insightDay(m.from.date)} ${m.from.start_time}` : insightDay(m.from ? m.from.date : m.to.date);
+    const to = m.to.start_time ? `${insightDay(m.to.date)} ${m.to.start_time}–${m.to.end_time}` : insightDay(m.to.date);
+    li.innerHTML = `<span class="pl-icon" aria-hidden="true">↪</span><span><b>${escapeHTML(m.title)}</b>: ${from} → <b>${to}</b>${m.why ? `<small>${escapeHTML(m.why)}</small>` : ''}</span>`;
+    list.appendChild(li);
+  });
+  list.hidden = !list.children.length;
+}
+
+/** Gọi /api/insights/apply. Trả về kết quả (có undo) hoặc null nếu lỗi. */
+async function applyAiPlan(plan) {
+  try {
+    const res = await apiRequest('/api/insights/apply', { method: 'POST', body: JSON.stringify(plan) });
+    const done = res.created.length + res.moved.length;
+    if (!done) { showToast(L('Khung giờ vừa bị chiếm, AI sẽ tìm khung khác.', 'That time was just taken; AI will find another slot.'), 'error'); return null; }
+    if (res.skipped.length) showToast(L(`${res.skipped.length} việc không áp dụng được vì trùng giờ.`, `${res.skipped.length} item(s) skipped due to a time conflict.`), 'error');
+    guestNudge('save');
+    return res;
+  } catch (err) { showToast(err.message, 'error'); return null; }
+}
+
+async function undoAiPlan(undo) {
+  try {
+    await apiRequest('/api/insights/apply', { method: 'POST', body: JSON.stringify(undo) });
+    showToast(L('Đã hoàn tác.', 'Undone.'));
+  } catch (err) { showToast(err.message, 'error'); }
+}
+
+// Đã bấm "Giữ nguyên lịch" / "Bỏ qua" hôm nay: thu gọn thẻ đến khi trạng thái (chế độ) thay đổi
+const INSIGHT_SKIP_KEY = 'lifecare_insight_skip';
+const insightSkipped = mode => { try { return localStorage.getItem(INSIGHT_SKIP_KEY) === `${todayLocal()}|${mode}`; } catch (e) { return false; } };
+const setInsightSkipped = mode => { try { if (mode) localStorage.setItem(INSIGHT_SKIP_KEY, `${todayLocal()}|${mode}`); else localStorage.removeItem(INSIGHT_SKIP_KEY); } catch (e) { /* bỏ qua */ } };
+
+/**
+ * Thẻ AI đã nói về mục tiêu nào thì ẩn cảnh báo trùng của mục tiêu đó ở phần dưới (Tiến độ mục tiêu)
+ * và thẻ cảnh báo vàng ở đầu trang, để giao diện không lặp một ý hai, ba lần.
+ */
+function dedupeGoalAlerts() {
+  const g = AppState.insightGoal;
+  document.querySelectorAll('#dashGoalAlerts .feasibility[data-goal-id]').forEach(el => { el.hidden = !!g && el.dataset.goalId === g.id; });
+  if (g) document.querySelectorAll('#inlineAlerts .inline-alert-goal').forEach(el => { if (el.textContent.includes(g.title)) el.remove(); });
+}
+
+async function loadAiInsight() {
+  const card = document.getElementById('aiInsightCard');
+  if (!card) return;
+  const $id = id => document.getElementById(id);
+  const title = $id('aiInsightTitle'), text = $id('aiInsightText'), proposal = $id('aiInsightProposal');
+  const list = $id('aiInsightList'), actions = $id('aiInsightActions'), tagsEl = $id('aiInsightTags'), badge = $id('aiInsightBadge');
+  const seq = ++insightSeq;
+  const setTags = tags => {
+    tagsEl.innerHTML = '';
+    (tags || []).forEach(t => { const span = document.createElement('span'); span.className = `ai-tag tone-${t.tone}`; span.textContent = t.text; tagsEl.appendChild(span); });
+  };
+  const setProposal = v => { proposal.textContent = v || ''; proposal.hidden = !v; };
+  card.hidden = false;
+  card.classList.remove('collapsed');
+  actions.innerHTML = '';
+
+  if (insightDone) {
+    card.dataset.mode = 'done';
+    badge.hidden = true;
+    title.textContent = L('Đã cập nhật lịch theo gợi ý', 'Schedule updated');
+    text.textContent = insightDone.message;
+    setProposal('');
+    renderPlanList(list, { creates: insightDone.res.created, moves: insightDone.res.moved.map(m => ({ ...m, from: null })) });
+    actions.append(
+      insightButton(L('Hoàn tác', 'Undo'), 'btn btn-secondary', async () => {
+        const undo = insightDone.res.undo;
+        insightDone = null;
+        await undoAiPlan(undo);
+        loadDashboard();
+      }),
+      insightButton(L('Xem gợi ý mới', 'New suggestion'), 'btn btn-ghost', () => { insightDone = null; loadAiInsight(); })
+    );
+    return;
+  }
+
+  try {
+    const { insight: x } = await apiRequest('/api/insights/today');
+    if (seq !== insightSeq || insightDone) return; // đã có lượt tải mới hơn
+    AppState.lastInsight = { ...x, day: todayLocal() }; // lời chào trong khung chat dùng lại, không gọi thêm
+    AppState.insightGoal = x.goal || null;
+    card.dataset.mode = x.mode;
+    setTags(x.tags);
+    badge.textContent = x.badge || '';
+    badge.hidden = !x.badge;
+    title.textContent = x.title;
+    text.textContent = x.analysis;
+
+    // Đã chọn giữ nguyên lịch hôm nay: thu gọn, vẫn xem lại được
+    if (insightSkipped(x.mode) && x.options.length) {
+      card.classList.add('collapsed');
+      setProposal(x.secondary === 'keep' ? L('Bạn đã chọn giữ nguyên lịch hôm nay.', 'You chose to keep today’s schedule.') : L('Bạn đã bỏ qua gợi ý này hôm nay.', 'You skipped this suggestion today.'));
+      renderPlanList(list, {});
+      actions.append(insightButton(L('Xem lại gợi ý', 'Show suggestion'), 'btn btn-ghost', () => { setInsightSkipped(null); loadAiInsight(); }));
+      dedupeGoalAlerts();
+      return;
+    }
+
+    let idx = 0;
+    const showOption = () => {
+      actions.innerHTML = '';
+      const opt = x.options[idx];
+      if (!opt) {
+        setProposal(x.proposal);
+        renderPlanList(list, {});
+      } else {
+        setProposal(opt.proposal);
+        renderPlanList(list, opt.moves.length ? { creates: opt.creates, moves: opt.moves } : {}); // một phiên: câu đề xuất đã đủ rõ
+        actions.append(insightButton(`✓ ${opt.apply_label}`, 'btn btn-primary', async e => {
+          e.currentTarget.disabled = true;
+          const res = await applyAiPlan({ creates: opt.creates, moves: opt.moves.map(m => ({ task_id: m.task_id, to: m.to })) });
+          if (!res) { loadAiInsight(); return; }
+          const parts = [];
+          if (res.moved.length) parts.push(L(`dời ${res.moved.length} việc`, `moved ${res.moved.length} task(s)`));
+          if (res.created.length) parts.push(L(`thêm ${res.created.length} khung vào lịch`, `added ${res.created.length} block(s)`));
+          insightDone = {
+            res,
+            message: L(`Đã ${parts.join(' và ')}.`, `Done: ${parts.join(' and ')}.`) +
+              (x.goal && res.created.some(c => c.title === x.goal.title)
+                ? L(` Số giờ "${x.goal.title}" còn thiếu lịch đã giảm; phiên này tính vào tiến độ khi bạn đánh dấu xong.`, ` "${x.goal.title}" now has fewer unscheduled hours; the session counts toward progress when marked done.`)
+                : '')
+          };
+          AppState.insightGoal = null;
+          loadDashboard();
+          if (typeof refreshReminderTasks === 'function') refreshReminderTasks();
+        }));
+      }
+      if (x.secondary === 'other_slot') {
+        actions.append(insightButton(L('Xem khung giờ khác', 'Another time'), 'btn btn-secondary', () => { idx = (idx + 1) % x.options.length; showOption(); }));
+      } else if (x.secondary === 'keep' || x.secondary === 'skip') {
+        actions.append(insightButton(x.secondary === 'keep' ? L('Giữ nguyên lịch', 'Keep my schedule') : L('Bỏ qua', 'Skip'), 'btn btn-secondary', () => { setInsightSkipped(x.mode); loadAiInsight(); }));
+      }
+      if (x.needs_checkin) actions.append(insightButton(L('Điểm danh 30 giây', '30-second check-in'), 'btn btn-ghost', () => $id('startRapidCheckinBtn').click()));
+      if (x.options.length > 1) {
+        const pos = document.createElement('span');
+        pos.className = 'ai-insight-pos';
+        pos.textContent = L(`Phương án ${idx + 1}/${x.options.length}`, `Option ${idx + 1}/${x.options.length}`);
+        actions.appendChild(pos);
+      }
+    };
+    showOption();
+    dedupeGoalAlerts();
+  } catch (e) {
+    if (seq === insightSeq) card.hidden = true;
+  }
+}
+
 // Schedule recommendations
 async function loadScheduleRecommendations() {
   try {
     const res = await apiRequest('/api/schedule/recommendations');
     const summaryEl = document.getElementById('scheduleRecSummary');
     let recs = res.recommendations || [];
-    // Đang cần nghỉ / quá tải: gợi ý giảm việc, không khen lịch "hợp lý" trái với thẻ Thân & tâm
-    if (['rest', 'overload'].includes(document.getElementById('todayWellbeingCard').dataset.level)) {
-      const left = dashTasks.filter(DASH_FILTERS.todo);
-      const low = left.find(x => x.priority === 'low');
-      recs = [
-        !left.length ? L('Bạn đã xong việc hôm nay. Hãy dành thời gian nghỉ ngơi.', 'You are done for today. Take time to rest.')
-          : low ? L(`Hôm nay bạn cần nghỉ thêm. Còn ${left.length} việc, có thể dời "${low.title}" (ưu tiên thấp) sang ngày khác.`, `You need more rest today. ${left.length} tasks left; "${low.title}" (low priority) could move to another day.`)
-            : L(`Hôm nay bạn cần nghỉ thêm. Còn ${left.length} việc, hãy làm việc quan trọng nhất và dời việc chưa gấp.`, `You need more rest today. ${left.length} tasks left: do the most important one and move what can wait.`),
-        ...recs.filter(x => !x.startsWith('✅'))
-      ];
-    }
+    // Năng lượng thấp / quá tải: thẻ "Trợ lý AI gợi ý hôm nay" đã đề xuất giảm tải, ở đây không lặp lại; chỉ bỏ câu khen lịch "hợp lý"
+    if (['rest', 'overload'].includes(document.getElementById('todayWellbeingCard').dataset.level)) recs = recs.filter(x => !x.startsWith('✅'));
     if (recs.length) summaryEl.innerText = recs[0];
+    else summaryEl.innerText = L('Gợi ý giảm tải hôm nay nằm ở thẻ Trợ lý AI phía trên.', 'Today’s lighten-up suggestion is in the AI assistant card above.');
     const btn = document.getElementById('btnApplyScheduleRec');
     const more = recs.slice(1);
     btn.hidden = !more.length;
@@ -1888,6 +2065,7 @@ async function sendAiMessage(userMsg, { intent = null, offerGoalForm = null } = 
     return;
   }
   aiBusy = true;
+  guestNudge('ai');
   appendChatBubble('user', userMsg);
   const thinking = L('LifeCare AI đang suy nghĩ', 'LifeCare AI is thinking');
   const loadingBubble = appendChatBubble('assistant', thinking);
@@ -2061,6 +2239,124 @@ function appendChatBubble(role, text) {
   return bubble;
 }
 
+// ---------- Lời chào trong khung chat theo ngữ cảnh hôm nay + nút gợi ý nhanh
+// Dữ liệu lấy từ /api/insights/today (cùng nguồn với thẻ "Trợ lý AI" ở trang Hôm nay).
+const chatHours = min => String(Math.round(min / 6) / 10).replace('.', ',');
+
+/** Chọn chế độ chat (Lịch Trình / Thư Giãn / Góc Nhìn) mà không điền sẵn câu mẫu vào ô nhập. */
+function setAiMode(mode) {
+  AppState.aiMode = mode;
+  document.querySelectorAll('#aiModeTabs .ai-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.aiMode === mode));
+}
+
+function chatGreetingText(x) {
+  const low = ['light', 'rest'].includes(x.mode);
+  const feel = [];
+  if (x.energy) feel.push(x.energy >= 4 ? L('năng lượng tốt', 'good energy') : x.energy <= 2 ? L('năng lượng thấp', 'low energy') : L('năng lượng vừa', 'moderate energy'));
+  if (x.stress) feel.push(x.stress <= 2 ? L('ít căng thẳng', 'low stress') : x.stress >= 4 ? L('căng thẳng cao', 'high stress') : L('căng thẳng vừa', 'some stress'));
+  const feelText = feel.length ? ` (${feel.join(', ')})` : '';
+  const g = x.goal;
+  const opt = x.options && x.options[0];
+  let state;
+  if (x.score === null) state = L('Chào bạn! Hôm nay bạn chưa điểm danh nên mình chưa biết sức bạn thế nào.', 'Hi! You haven’t checked in today, so I don’t know how you feel yet.');
+  else if (low) state = L(`Chào bạn! Hôm nay điểm Thân & tâm của bạn chỉ ở mức ${x.score}/100${feelText}, nên làm nhẹ và ưu tiên hồi phục.`, `Hi! Your body & mind score today is only ${x.score}/100${feelText}, so take it easy and recover first.`);
+  else if (x.mode === 'deep') state = L(`Chào bạn! Hôm nay điểm Thân & tâm của bạn đang ở mức ${x.score}/100${feelText}, rất hợp để làm việc sâu.`, `Hi! Your body & mind score today is ${x.score}/100${feelText}: great for deep work.`);
+  else state = L(`Chào bạn! Hôm nay điểm Thân & tâm của bạn ở mức ${x.score}/100${feelText}, hợp với các phiên làm việc ngắn khoảng 1 giờ.`, `Hi! Your body & mind score today is ${x.score}/100${feelText}: good for short sessions of about an hour.`);
+  const goalText = g ? L(` ${low ? 'Trong khi đó' : 'Tuy nhiên'}, mục tiêu **${g.title}** vẫn còn ${chatHours(g.unscheduled_minutes)} giờ chưa xếp lịch.`, ` ${low ? 'Meanwhile' : 'However'}, the goal **${g.title}** still has ${chatHours(g.unscheduled_minutes)} h unscheduled.`) : '';
+  let ask;
+  if (low) ask = L('Bạn muốn mình tối ưu lịch nhẹ hơn, kiểm tra nhịp sức khoẻ, hay hướng dẫn thư giãn 5 phút?', 'Shall I lighten your schedule, check your health rhythm, or guide a 5-minute relaxation?');
+  else if (g && opt) {
+    const slot = `${opt.creates[0].start_time}–${opt.creates[0].end_time}`;
+    ask = L(`Bạn muốn mình xếp ngay một phiên tập trung (${slot}), chia nhỏ số giờ còn lại theo tuần, hay kiểm tra nhịp sức khoẻ hiện tại?`, `Shall I book a focus session now (${slot}), spread the remaining hours over the week, or check your current health rhythm?`);
+  } else if (g) ask = L('Bạn muốn mình chia nhỏ số giờ còn lại theo tuần, hay kiểm tra nhịp sức khoẻ hiện tại?', 'Shall I spread the remaining hours over the week, or check your current health rhythm?');
+  else ask = L('Bạn muốn mình kiểm tra nhịp sức khoẻ hôm nay, hay gợi ý một quãng nghỉ ngắn?', 'Shall I check your health rhythm today, or suggest a short break?');
+  return `${state}${goalText}\n\n${ask}`;
+}
+
+/** Thẻ đề xuất ngay trong khung chat, có nút áp dụng 1 chạm (cùng dữ liệu với thẻ Trợ lý AI). */
+function showChatPlanCard(x) {
+  const msgArea = document.getElementById('aiChatMessages');
+  let idx = 0;
+  const card = document.createElement('div');
+  card.className = 'chat-msg assistant chat-plan-card';
+  const paint = () => {
+    const opt = x.options[idx];
+    card.innerHTML = `<p>${escapeHTML(opt.proposal)}</p><ul class="ai-insight-list"></ul><div class="btn-row"></div>`;
+    renderPlanList(card.querySelector('ul'), opt.moves.length ? { creates: opt.creates, moves: opt.moves } : {});
+    const row = card.querySelector('.btn-row');
+    row.append(insightButton(`✓ ${opt.apply_label}`, 'btn btn-primary small', async e => {
+      e.currentTarget.disabled = true;
+      const res = await applyAiPlan({ creates: opt.creates, moves: opt.moves.map(m => ({ task_id: m.task_id, to: m.to })) });
+      if (!res) { e.currentTarget.disabled = false; return; }
+      row.innerHTML = '';
+      const done = document.createElement('span');
+      done.className = 'chat-plan-done';
+      done.textContent = L('✓ Đã cập nhật lịch.', '✓ Schedule updated.');
+      row.append(done, insightButton(L('Hoàn tác', 'Undo'), 'btn btn-ghost small', async () => {
+        await undoAiPlan(res.undo);
+        row.innerHTML = '';
+        refreshAfterPlanChange();
+      }));
+      AppState.lastInsight = null;
+      refreshAfterPlanChange();
+    }));
+    if (x.options.length > 1) row.append(insightButton(L('Khung giờ khác', 'Another time'), 'btn btn-secondary small', () => { idx = (idx + 1) % x.options.length; paint(); }));
+  };
+  paint();
+  msgArea.appendChild(card);
+  msgArea.scrollTop = msgArea.scrollHeight;
+}
+
+async function renderChatGreeting() {
+  const area = document.getElementById('aiChatMessages');
+  const hasUserMsg = () => !!area.querySelector('.chat-msg.user');
+  if (!area || hasUserMsg() || !AppState.user) return;
+  let x = AppState.lastInsight;
+  if (!x || x.day !== todayLocal()) {
+    try { x = { ...(await apiRequest('/api/insights/today')).insight, day: todayLocal() }; AppState.lastInsight = x; }
+    catch (e) { return; } // không tải được: giữ lời chào chung
+  }
+  if (hasUserMsg()) return; // người dùng vừa gửi tin trong lúc chờ
+  area.innerHTML = '';
+  appendChatBubble('assistant', chatGreetingText(x));
+
+  const g = x.goal;
+  const low = ['light', 'rest'].includes(x.mode);
+  const opt = x.options && x.options[0];
+  const chips = [];
+  if (opt) {
+    const minutes = opt.creates.filter(c => c.goal_id).reduce((s, c) => s + (hmToMin(c.end_time) - hmToMin(c.start_time)), 0);
+    const label = low ? L('Tối ưu lịch nhẹ hơn', 'Lighten my schedule')
+      : L(`Xếp ${chatHours(minutes)}h cho "${g.title}" ${opt.creates[0].date === todayLocal() ? 'hôm nay' : 'ngày mai'}`, `Book ${chatHours(minutes)}h for "${g.title}" ${opt.creates[0].date === todayLocal() ? 'today' : 'tomorrow'}`);
+    chips.push({ label, run: () => { setAiMode('schedule'); appendChatBubble('user', label); showChatPlanCard(x); } });
+  }
+  if (g) {
+    const label = L(`Chia đều ${chatHours(g.unscheduled_minutes)}h theo tuần`, `Spread ${chatHours(g.unscheduled_minutes)}h over the week`);
+    chips.push({ label, run: () => { setAiMode('schedule'); sendAiMessage(L(
+      `Chia đều ${chatHours(g.unscheduled_minutes)} giờ còn thiếu của mục tiêu "${g.title}" (id: ${g.id}) thành các phiên nhỏ hợp lý trước hạn${g.deadline ? ` ${g.deadline.split('-').reverse().join('/')}` : ''}, tránh quá tải.${low ? ' Hôm nay mình đang mệt, mỗi phiên tối đa 45 phút.' : ''}`,
+      `Spread the remaining ${chatHours(g.unscheduled_minutes)} h of the goal "${g.title}" (id: ${g.id}) into sensible sessions before the deadline${g.deadline ? ` ${g.deadline}` : ''}, without overloading me.${low ? ' I’m tired today, so at most 45 minutes per session.' : ''}`
+    ), { intent: 'allocate_free_time' }); } });
+  }
+  chips.push({ label: L('Kiểm tra nhịp sức khoẻ & mục tiêu', 'Check health rhythm & goals'), run: () => { setAiMode('insight'); sendAiMessage(L(
+    `Phân tích tương quan giữa điểm Thân & tâm hôm nay${x.score !== null ? ` (${x.score}/100)` : ''}, giấc ngủ, căng thẳng và áp lực${g ? ` của mục tiêu "${g.title}" (còn ${chatHours(g.unscheduled_minutes)} giờ chưa xếp)` : ' các mục tiêu'}. Chỉ ra điểm nghẽn và một việc nên làm ngay.`,
+    `Analyse how today’s body & mind score${x.score !== null ? ` (${x.score}/100)` : ''}, sleep and stress relate to the pressure${g ? ` of the goal "${g.title}" (${chatHours(g.unscheduled_minutes)} h unscheduled)` : ' of my goals'}. Point out the bottleneck and one thing to do now.`)); } });
+  chips.push({ label: L('Nghỉ & thư giãn nhanh (5 phút)', 'Quick 5-minute break'), run: () => { setAiMode('wellness'); sendAiMessage(L(
+    'Hướng dẫn mình một bài thở và giãn cơ 5 phút ngay bây giờ, chia thành từng bước ngắn có thời gian cho mỗi bước.',
+    'Guide me through a 5-minute breathing and stretching break right now, in short timed steps.')); } });
+
+  const wrap = document.createElement('div');
+  wrap.className = 'cf-suggest chat-quick-chips';
+  chips.forEach(c => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cf-chip';
+    b.textContent = c.label;
+    b.addEventListener('click', () => { wrap.remove(); c.run(); });
+    wrap.appendChild(b);
+  });
+  area.appendChild(wrap);
+}
+
 window.addAiSuggestedTask = async function(task) {
   try {
     await apiRequest('/api/tasks', {
@@ -2184,8 +2480,8 @@ function bindSettings() {
       btn.disabled = false;
     }
   };
-  document.getElementById('btnExportData').addEventListener('click', e => download('/api/user/export', 'lifecare-data.json', e.currentTarget));
-  document.getElementById('btnExportChats')?.addEventListener('click', e => download(`/api/ai/export?format=txt&language=${AppState.language}`, 'lifecare-chat.txt', e.currentTarget));
+  document.getElementById('btnExportData').addEventListener('click', e => { download('/api/user/export', 'lifecare-data.json', e.currentTarget); guestNudge('export'); });
+  document.getElementById('btnExportChats')?.addEventListener('click', e => { download(`/api/ai/export?format=txt&language=${AppState.language}`, 'lifecare-chat.txt', e.currentTarget); guestNudge('export'); });
 
   document.getElementById('btnClearHealthHistory').addEventListener('click', async () => {
     if (confirm(AppState.language === 'vi' ? 'Bạn có chắc chắn muốn xóa toàn bộ lịch sử sức khỏe và tâm trạng?' : 'Clear all health and mood logs?')) {

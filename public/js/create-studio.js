@@ -1195,7 +1195,38 @@ const ExtraReminders = {
       ExtraReminders.show(next);
     } catch (e) { /* lỗi mạng: lượt sau thử lại */ } finally { ExtraReminders.busy = false; }
   },
+  /** Loại lời nhắc hiện thành thẻ cảnh báo trong luồng trang (#inlineAlerts) thay vì thẻ nổi che nội dung. */
+  INLINE: ['goal'],
+  showInline({ id, view, title, body }) {
+    const box = document.getElementById('inlineAlerts');
+    if (!box) return false;
+    const key = `extra-${id}`;
+    box.querySelector(`[data-reminder="${key}"]`)?.remove();
+    // Đang ở trang Hôm nay và thẻ Trợ lý AI đã xử lý đúng mục tiêu này: không lặp thêm một cảnh báo
+    const g = AppState.insightGoal;
+    if (id === 'goal' && g && AppState.activeView === 'dashboard' && body.includes(g.title)) return true;
+    const card = document.createElement('div');
+    card.className = `inline-alert inline-alert-${id}`;
+    card.dataset.reminder = key;
+    card.setAttribute('role', 'status');
+    card.innerHTML = `
+      <div class="inline-alert-body">
+        <strong>${escapeHTML(title)}</strong>
+        <p>${escapeHTML(body)}</p>
+      </div>
+      <div class="inline-alert-actions">
+        <button type="button" class="btn btn-secondary small" data-x="go">${ExtraReminders.action(id)}</button>
+        <button type="button" class="btn-icon small" data-x="close" aria-label="${L('Ẩn cảnh báo', 'Dismiss')}">✕</button>
+      </div>`;
+    card.querySelector('[data-x="go"]').addEventListener('click', () => { card.remove(); navigateToView(view); });
+    card.querySelector('[data-x="close"]').addEventListener('click', () => card.remove());
+    box.prepend(card);
+    while (box.children.length > 2) box.lastChild.remove();
+    browserNotify(title, body, key); // chỉ khi đang ở tab khác, không kêu
+    return true;
+  },
   show({ id, view, title, body }) {
+    if (ExtraReminders.INLINE.includes(id) && ExtraReminders.showInline({ id, view, title, body })) return;
     const stack = document.getElementById('reminderStack');
     const key = `extra-${id}`;
     stack.querySelector(`[data-reminder="${key}"]`)?.remove();
