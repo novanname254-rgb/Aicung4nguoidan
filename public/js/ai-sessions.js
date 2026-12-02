@@ -35,7 +35,10 @@ const AiSessions = (() => {
     const area = $('aiChatMessages');
     area.innerHTML = '';
     appendChatBubble('assistant', t('aiWelcome'));
+    greet();
   }
+  /** Khung chat chưa có tin nhắn nào của người dùng: thay lời chào chung bằng lời chào theo ngữ cảnh hôm nay (app.js). */
+  const greet = () => { if (typeof renderChatGreeting === 'function') renderChatGreeting(); };
 
   /** Bắt đầu phiên mới: khung chat trống, phiên chỉ được tạo trên máy chủ khi gửi câu đầu tiên. */
   function newChat() {
@@ -55,7 +58,7 @@ const AiSessions = (() => {
       setTitle(r.conversation.title);
       const area = $('aiChatMessages');
       area.innerHTML = '';
-      if (!r.messages.length) appendChatBubble('assistant', t('aiWelcome'));
+      if (!r.messages.length) { appendChatBubble('assistant', t('aiWelcome')); greet(); }
       r.messages.forEach(m => appendChatBubble(m.role === 'user' ? 'user' : 'assistant', m.message));
       closePanel();
     } catch (e) {
@@ -178,7 +181,7 @@ const AiSessions = (() => {
     });
     // Mở khung chat lần đầu (bấm bong bóng hoặc nút khác): nạp lại phiên đang dở
     new MutationObserver(() => {
-      if ($('aiChatDrawer').classList.contains('active') && AppState.user) restore();
+      if ($('aiChatDrawer').classList.contains('active') && AppState.user) restore().then(greet);
     }).observe($('aiChatDrawer'), { attributes: true, attributeFilter: ['class'] });
   }
   document.addEventListener('DOMContentLoaded', bind);

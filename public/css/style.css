@@ -648,9 +648,15 @@ body {
 .badge-rest { background: #E0F2FE; color: #0369A1; }
 .badge-other { background: #F1F5F9; color: #475569; }
 
-.priority-high { color: #DC2626; font-weight: 700; }
-.priority-medium { color: #D97706; font-weight: 600; }
-.priority-low { color: #16A34A; }
+/* Nhãn ưu tiên: dạng pill có nền + viền rõ, đọc được khi nhìn lướt / chiếu màn hình (màu theo token, tự đổi ở chế độ tối) */
+.priority-high, .priority-medium, .priority-low {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid;
+  font-size: 0.72rem; font-weight: 700; line-height: 1.5; white-space: nowrap;
+}
+.priority-high { color: var(--bad); background: var(--bad-bg); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.priority-medium { color: var(--warn); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.priority-low { color: var(--ok); background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+[data-theme="dark"] .task-meta { color: #CBD5E1; }
 
 /* Calendar Views */
 .calendar-controls {
@@ -1579,7 +1585,8 @@ body.rw-dragging, body.rw-dragging * { cursor: grabbing !important; user-select:
 .mini-goal span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- nhắc việc trong ứng dụng ---------- */
-.reminder-stack { position: fixed; right: 16px; bottom: 16px; z-index: 300; display: flex; flex-direction: column; gap: 10px; width: min(360px, calc(100vw - 32px)); }
+/* bottom 88px: chừa chỗ cho nút Trợ lý AI (56px) ở góc phải dưới, để thẻ nhắc không che nút mở chat */
+.reminder-stack { position: fixed; right: 16px; bottom: 88px; z-index: 300; display: flex; flex-direction: column; gap: 10px; width: min(360px, calc(100vw - 32px)); }
 .reminder-card { background: var(--bg-card); border: 1px solid var(--border-color); border-left: 4px solid var(--primary); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); padding: 12px 14px; }
 .reminder-card.overdue { border-left-color: #F59E0B; }
 .reminder-title { font-weight: 800; color: var(--text-heading); font-size: 0.9rem; }
@@ -2865,3 +2872,10 @@ label.mood-option-btn:has(input:focus-visible), .score-scale label:has(input:foc
   .ai-insight-tags { margin-left: 0; width: 100%; }
   .ai-insight-actions .btn-secondary { flex: 1 1 auto; }
 }
+
+/* Khung chat: lời chào theo ngữ cảnh, nút gợi ý nhanh, thẻ đề xuất áp dụng 1 chạm */
+.chat-quick-chips { margin: 4px 0 8px; }
+.chat-plan-card p { margin: 0 0 8px; }
+.chat-plan-card .ai-insight-list { margin: 0 0 10px; }
+.chat-plan-card .btn-row { gap: 8px; }
+.chat-plan-done { font-size: 0.84rem; font-weight: 700; color: var(--ok); }

@@ -1041,6 +1041,7 @@ async function loadAiInsight() {
   try {
     const { insight: x } = await apiRequest('/api/insights/today');
     if (seq !== insightSeq || insightDone) return; // đã có lượt tải mới hơn
+    AppState.lastInsight = { ...x, day: todayLocal() }; // lời chào trong khung chat dùng lại, không gọi thêm
     AppState.insightGoal = x.goal || null;
     card.dataset.mode = x.mode;
     setTags(x.tags);
@@ -2236,6 +2237,124 @@ function appendChatBubble(role, text) {
   msgArea.appendChild(bubble);
   msgArea.scrollTop = msgArea.scrollHeight;
   return bubble;
+}
+
+// ---------- Lời chào trong khung chat theo ngữ cảnh hôm nay + nút gợi ý nhanh
+// Dữ liệu lấy từ /api/insights/today (cùng nguồn với thẻ "Trợ lý AI" ở trang Hôm nay).
+const chatHours = min => String(Math.round(min / 6) / 10).replace('.', ',');
+
+/** Chọn chế độ chat (Lịch Trình / Thư Giãn / Góc Nhìn) mà không điền sẵn câu mẫu vào ô nhập. */
+function setAiMode(mode) {
+  AppState.aiMode = mode;
+  document.querySelectorAll('#aiModeTabs .ai-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.aiMode === mode));
+}
+
+function chatGreetingText(x) {
+  const low = ['light', 'rest'].includes(x.mode);
+  const feel = [];
+  if (x.energy) feel.push(x.energy >= 4 ? L('năng lượng tốt', 'good energy') : x.energy <= 2 ? L('năng lượng thấp', 'low energy') : L('năng lượng vừa', 'moderate energy'));
+  if (x.stress) feel.push(x.stress <= 2 ? L('ít căng thẳng', 'low stress') : x.stress >= 4 ? L('căng thẳng cao', 'high stress') : L('căng thẳng vừa', 'some stress'));
+  const feelText = feel.length ? ` (${feel.join(', ')})` : '';
+  const g = x.goal;
+  const opt = x.options && x.options[0];
+  let state;
+  if (x.score === null) state = L('Chào bạn! Hôm nay bạn chưa điểm danh nên mình chưa biết sức bạn thế nào.', 'Hi! You haven’t checked in today, so I don’t know how you feel yet.');
+  else if (low) state = L(`Chào bạn! Hôm nay điểm Thân & tâm của bạn chỉ ở mức ${x.score}/100${feelText}, nên làm nhẹ và ưu tiên hồi phục.`, `Hi! Your body & mind score today is only ${x.score}/100${feelText}, so take it easy and recover first.`);
+  else if (x.mode === 'deep') state = L(`Chào bạn! Hôm nay điểm Thân & tâm của bạn đang ở mức ${x.score}/100${feelText}, rất hợp để làm việc sâu.`, `Hi! Your body & mind score today is ${x.score}/100${feelText}: great for deep work.`);
+  else state = L(`Chào bạn! Hôm nay điểm Thân & tâm của bạn ở mức ${x.score}/100${feelText}, hợp với các phiên làm việc ngắn khoảng 1 giờ.`, `Hi! Your body & mind score today is ${x.score}/100${feelText}: good for short sessions of about an hour.`);
+  const goalText = g ? L(` ${low ? 'Trong khi đó' : 'Tuy nhiên'}, mục tiêu **${g.title}** vẫn còn ${chatHours(g.unscheduled_minutes)} giờ chưa xếp lịch.`, ` ${low ? 'Meanwhile' : 'However'}, the goal **${g.title}** still has ${chatHours(g.unscheduled_minutes)} h unscheduled.`) : '';
+  let ask;
+  if (low) ask = L('Bạn muốn mình tối ưu lịch nhẹ hơn, kiểm tra nhịp sức khoẻ, hay hướng dẫn thư giãn 5 phút?', 'Shall I lighten your schedule, check your health rhythm, or guide a 5-minute relaxation?');
+  else if (g && opt) {
+    const slot = `${opt.creates[0].start_time}–${opt.creates[0].end_time}`;
+    ask = L(`Bạn muốn mình xếp ngay một phiên tập trung (${slot}), chia nhỏ số giờ còn lại theo tuần, hay kiểm tra nhịp sức khoẻ hiện tại?`, `Shall I book a focus session now (${slot}), spread the remaining hours over the week, or check your current health rhythm?`);
+  } else if (g) ask = L('Bạn muốn mình chia nhỏ số giờ còn lại theo tuần, hay kiểm tra nhịp sức khoẻ hiện tại?', 'Shall I spread the remaining hours over the week, or check your current health rhythm?');
+  else ask = L('Bạn muốn mình kiểm tra nhịp sức khoẻ hôm nay, hay gợi ý một quãng nghỉ ngắn?', 'Shall I check your health rhythm today, or suggest a short break?');
+  return `${state}${goalText}\n\n${ask}`;
+}
+
+/** Thẻ đề xuất ngay trong khung chat, có nút áp dụng 1 chạm (cùng dữ liệu với thẻ Trợ lý AI). */
+function showChatPlanCard(x) {
+  const msgArea = document.getElementById('aiChatMessages');
+  let idx = 0;
+  const card = document.createElement('div');
+  card.className = 'chat-msg assistant chat-plan-card';
+  const paint = () => {
+    const opt = x.options[idx];
+    card.innerHTML = `<p>${escapeHTML(opt.proposal)}</p><ul class="ai-insight-list"></ul><div class="btn-row"></div>`;
+    renderPlanList(card.querySelector('ul'), opt.moves.length ? { creates: opt.creates, moves: opt.moves } : {});
+    const row = card.querySelector('.btn-row');
+    row.append(insightButton(`✓ ${opt.apply_label}`, 'btn btn-primary small', async e => {
+      e.currentTarget.disabled = true;
+      const res = await applyAiPlan({ creates: opt.creates, moves: opt.moves.map(m => ({ task_id: m.task_id, to: m.to })) });
+      if (!res) { e.currentTarget.disabled = false; return; }
+      row.innerHTML = '';
+      const done = document.createElement('span');
+      done.className = 'chat-plan-done';
+      done.textContent = L('✓ Đã cập nhật lịch.', '✓ Schedule updated.');
+      row.append(done, insightButton(L('Hoàn tác', 'Undo'), 'btn btn-ghost small', async () => {
+        await undoAiPlan(res.undo);
+        row.innerHTML = '';
+        refreshAfterPlanChange();
+      }));
+      AppState.lastInsight = null;
+      refreshAfterPlanChange();
+    }));
+    if (x.options.length > 1) row.append(insightButton(L('Khung giờ khác', 'Another time'), 'btn btn-secondary small', () => { idx = (idx + 1) % x.options.length; paint(); }));
+  };
+  paint();
+  msgArea.appendChild(card);
+  msgArea.scrollTop = msgArea.scrollHeight;
+}
+
+async function renderChatGreeting() {
+  const area = document.getElementById('aiChatMessages');
+  const hasUserMsg = () => !!area.querySelector('.chat-msg.user');
+  if (!area || hasUserMsg() || !AppState.user) return;
+  let x = AppState.lastInsight;
+  if (!x || x.day !== todayLocal()) {
+    try { x = { ...(await apiRequest('/api/insights/today')).insight, day: todayLocal() }; AppState.lastInsight = x; }
+    catch (e) { return; } // không tải được: giữ lời chào chung
+  }
+  if (hasUserMsg()) return; // người dùng vừa gửi tin trong lúc chờ
+  area.innerHTML = '';
+  appendChatBubble('assistant', chatGreetingText(x));
+
+  const g = x.goal;
+  const low = ['light', 'rest'].includes(x.mode);
+  const opt = x.options && x.options[0];
+  const chips = [];
+  if (opt) {
+    const minutes = opt.creates.filter(c => c.goal_id).reduce((s, c) => s + (hmToMin(c.end_time) - hmToMin(c.start_time)), 0);
+    const label = low ? L('Tối ưu lịch nhẹ hơn', 'Lighten my schedule')
+      : L(`Xếp ${chatHours(minutes)}h cho "${g.title}" ${opt.creates[0].date === todayLocal() ? 'hôm nay' : 'ngày mai'}`, `Book ${chatHours(minutes)}h for "${g.title}" ${opt.creates[0].date === todayLocal() ? 'today' : 'tomorrow'}`);
+    chips.push({ label, run: () => { setAiMode('schedule'); appendChatBubble('user', label); showChatPlanCard(x); } });
+  }
+  if (g) {
+    const label = L(`Chia đều ${chatHours(g.unscheduled_minutes)}h theo tuần`, `Spread ${chatHours(g.unscheduled_minutes)}h over the week`);
+    chips.push({ label, run: () => { setAiMode('schedule'); sendAiMessage(L(
+      `Chia đều ${chatHours(g.unscheduled_minutes)} giờ còn thiếu của mục tiêu "${g.title}" (id: ${g.id}) thành các phiên nhỏ hợp lý trước hạn${g.deadline ? ` ${g.deadline.split('-').reverse().join('/')}` : ''}, tránh quá tải.${low ? ' Hôm nay mình đang mệt, mỗi phiên tối đa 45 phút.' : ''}`,
+      `Spread the remaining ${chatHours(g.unscheduled_minutes)} h of the goal "${g.title}" (id: ${g.id}) into sensible sessions before the deadline${g.deadline ? ` ${g.deadline}` : ''}, without overloading me.${low ? ' I’m tired today, so at most 45 minutes per session.' : ''}`
+    ), { intent: 'allocate_free_time' }); } });
+  }
+  chips.push({ label: L('Kiểm tra nhịp sức khoẻ & mục tiêu', 'Check health rhythm & goals'), run: () => { setAiMode('insight'); sendAiMessage(L(
+    `Phân tích tương quan giữa điểm Thân & tâm hôm nay${x.score !== null ? ` (${x.score}/100)` : ''}, giấc ngủ, căng thẳng và áp lực${g ? ` của mục tiêu "${g.title}" (còn ${chatHours(g.unscheduled_minutes)} giờ chưa xếp)` : ' các mục tiêu'}. Chỉ ra điểm nghẽn và một việc nên làm ngay.`,
+    `Analyse how today’s body & mind score${x.score !== null ? ` (${x.score}/100)` : ''}, sleep and stress relate to the pressure${g ? ` of the goal "${g.title}" (${chatHours(g.unscheduled_minutes)} h unscheduled)` : ' of my goals'}. Point out the bottleneck and one thing to do now.`)); } });
+  chips.push({ label: L('Nghỉ & thư giãn nhanh (5 phút)', 'Quick 5-minute break'), run: () => { setAiMode('wellness'); sendAiMessage(L(
+    'Hướng dẫn mình một bài thở và giãn cơ 5 phút ngay bây giờ, chia thành từng bước ngắn có thời gian cho mỗi bước.',
+    'Guide me through a 5-minute breathing and stretching break right now, in short timed steps.')); } });
+
+  const wrap = document.createElement('div');
+  wrap.className = 'cf-suggest chat-quick-chips';
+  chips.forEach(c => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cf-chip';
+    b.textContent = c.label;
+    b.addEventListener('click', () => { wrap.remove(); c.run(); });
+    wrap.appendChild(b);
+  });
+  area.appendChild(wrap);
 }
 
 window.addAiSuggestedTask = async function(task) {
