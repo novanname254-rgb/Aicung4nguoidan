@@ -969,7 +969,7 @@ function renderTipBox(formId, info, timeText) {
 
 // ================================================================ NHẮC UỐNG NƯỚC
 // Bật/tắt ở Cài đặt ("Nhắc uống nước"). Trong giờ thức (theo giờ dậy/ngủ đã lưu, mặc định 7:00–22:00),
-// nhắc một cốc 250 ml theo "Tần suất thông báo" (mặc định 90 phút, xem PLANS trong server/reminders.js), mục tiêu 2.000 ml mỗi ngày. Bấm "Đã uống" để cộng vào
+// nhắc một cốc 250 ml 90 phút một lần (xem PLAN trong server/reminders.js), mục tiêu 2.000 ml mỗi ngày. Bấm "Đã uống" để cộng vào
 // lượng nước hôm nay ở mục Sức khoẻ thể chất. Không nhắc trong giờ yên tĩnh.
 const Water = {
   GLASS_ML: 250,
@@ -1085,7 +1085,7 @@ async function reminderMessage(kind, slot = '') {
 }
 
 // ================================================================ LỜI CHÚC, CÂU ĐÙA, ĐỘNG LỰC TRONG NGÀY
-// Giờ gửi theo "Tần suất thông báo", nội dung ở server/reminders.js. Bật / tắt ở Cài đặt. Không gửi trong giờ yên tĩnh.
+// Giờ gửi: PLAN.cheer_times, nội dung ở server/reminders.js. Bật / tắt ở Cài đặt. Không gửi trong giờ yên tĩnh.
 const Cheer = {
   WINDOW_MIN: 30,
   timer: null,

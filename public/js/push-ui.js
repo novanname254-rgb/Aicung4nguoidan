@@ -46,11 +46,11 @@ const PushUI = (() => {
     if (!el) return;
     el.hidden = tick === undefined;
     if (tick === undefined) return;
-    const repeat = (AppState.settings && AppState.settings.remind_repeat_minutes) || 15;
+    const repeat = 5; // lần nhắc lại sớm nhất của một việc chưa xong (NUDGE_GAPS ở server/reminders.js)
     const ago = !tick ? '' : tick.ageMinutes < 1 ? L('vừa xong', 'just now') : L(`${tick.ageMinutes} phút trước`, `${tick.ageMinutes} min ago`);
     // Bộ hẹn giờ 5 phút/lần có thể trễ một chút: chỉ báo khi lỡ hẳn vài lần
     const stopped = tick && tick.ageMinutes > Math.max(12, Math.min(tick.gapMinutes || 0, 60) * 2);
-    const slow = tick && !stopped && tick.gapMinutes > Math.max(repeat, 5) + 2;
+    const slow = tick && !stopped && tick.gapMinutes > repeat + 2;
     el.classList.toggle('warn', !tick || !!stopped || !!slow);
     if (!tick) {
       el.textContent = L('⚠️ Chưa ghi nhận lần kiểm tra nhắc việc nào. Nếu vừa bật hoặc vừa cập nhật app, đợi khoảng 10 phút rồi mở lại trang này. Nếu vẫn vậy, dịch vụ hẹn giờ chưa chạy nên sẽ không có lời nhắc khi đã tắt app.',
@@ -59,8 +59,8 @@ const PushUI = (() => {
       el.textContent = L(`⚠️ Máy chủ kiểm tra nhắc việc lần cuối: ${ago}. Dịch vụ hẹn giờ có vẻ đã ngừng nên sẽ không có lời nhắc khi đã tắt app.`,
         `⚠️ Last reminder check by the server: ${ago}. The scheduler seems to have stopped, so there are no reminders when the app is closed.`);
     } else if (slow) {
-      el.textContent = L(`⚠️ Máy chủ kiểm tra nhắc việc lần cuối: ${ago}. Hai lần gần nhất cách nhau ${tick.gapMinutes} phút nên khi tắt app không thể nhắc đúng mỗi ${repeat} phút.`,
-        `⚠️ Last reminder check by the server: ${ago}. The last two checks were ${tick.gapMinutes} minutes apart, so it can’t remind you every ${repeat} minutes when the app is closed.`);
+      el.textContent = L(`⚠️ Máy chủ kiểm tra nhắc việc lần cuối: ${ago}. Hai lần gần nhất cách nhau ${tick.gapMinutes} phút nên khi tắt app, lời nhắc có thể trễ hơn lịch (sớm nhất ${repeat} phút một lần).`,
+        `⚠️ Last reminder check by the server: ${ago}. The last two checks were ${tick.gapMinutes} minutes apart, so reminders may arrive later than scheduled when the app is closed (at most every ${repeat} minutes).`);
     } else {
       el.textContent = L(`✅ Máy chủ kiểm tra nhắc việc lần cuối: ${ago}.`, `✅ Last reminder check by the server: ${ago}.`);
     }
