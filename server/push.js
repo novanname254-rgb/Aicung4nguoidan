@@ -7,8 +7,8 @@
  *   CRON_SECRET                          (khoá bảo vệ /api/push/tick)
  * Một dịch vụ hẹn giờ bên ngoài (VD cron-job.org) gọi GET /api/push/tick khoảng 5 phút một lần,
  * kèm header "Authorization: Bearer <CRON_SECRET>". Mỗi lần gọi, máy chủ gửi (theo múi giờ của thiết bị, trừ giờ yên tĩnh):
- * - Công việc chưa xong: lặp lại theo "Nhắc lại nếu chưa xác nhận hoàn thành" từ lúc bắt đầu đến khi xong hoặc hết giờ;
- *   hết giờ mà vẫn chưa xong thì hỏi han nhẹ nhàng thêm vài lần trong 1 giờ (MAX_MISSED, MISSED_MIN_GAP).
+ * - Công việc chưa xong: nhắc lại từ lúc bắt đầu đến khi xong hoặc hết giờ, các lần cách nhau giãn dần (R.NUDGE_GAPS);
+ *   hết giờ mà vẫn chưa xong thì hỏi han nhẹ nhàng thêm vài lần trong 1 giờ (R.MAX_MISSED, R.MISSED_GAPS).
  * - Uống nước, lời chúc / câu đùa / động lực, nghỉ mắt, điểm danh, cảm xúc, hạn chót, mục tiêu: xem server/reminders.js.
  */
 const crypto = require('node:crypto');
@@ -103,7 +103,7 @@ async function sendTo(db, sub, payload, { urgency = 'high', ttl = 1800 } = {}) {
 
 /**
  * Gửi một lời nhắc tới mọi thiết bị của người dùng nếu đã tới lượt, rồi ghi lại lần gửi.
- * every: số phút giữa hai lần (0 = chỉ một lần); max: số lần tối đa cho khoá này.
+ * every: số phút giữa hai lần (0 = chỉ một lần), hoặc hàm (số lần đã gửi) => số phút; max: số lần tối đa cho khoá này.
  * load (tuỳ chọn): chỉ chạy khi đã tới lượt, trả về hàm nội dung hoặc null (không cần nhắc);
  * once: kết quả null cũng được ghi lại để hôm đó không kiểm tra nữa.
  * Không tới được thiết bị nào vì lỗi tạm thời thì trả lại trạng thái cũ để lần hẹn giờ sau thử lại.
@@ -112,7 +112,8 @@ async function remind(db, userId, list, { key, every = 0, max = 1, urgency, ttl,
   const prev = await db.prepare('SELECT sent_at, times FROM push_sent WHERE id = ?').get(key);
   const times = prev ? Number(prev.times) || 1 : 0;
   if (times >= max) return;
-  if (prev && Date.now() - Date.parse(prev.sent_at) < every * 60000 - JITTER_MS) return;
+  const gap = typeof every === 'function' ? every(times) : every;
+  if (prev && Date.now() - Date.parse(prev.sent_at) < gap * 60000 - JITTER_MS) return;
   const message = load ? await load() : null;
   if (load && !message && !once) return;
   const nowIso = new Date().toISOString();
@@ -162,7 +163,6 @@ async function tickUser(db, userId, list, stats) {
   const ttl = R.pushTtl(settings, nowMin);
 
   if (!(settings && R.isOff(settings.remind_tasks))) {
-    const repeat = Number(settings && settings.remind_repeat_minutes) || 15;
     const muted = R.mutedTasks(settings);
     const tasks = await db.prepare("SELECT id, title, start_time, end_time, duration_minutes, status FROM tasks WHERE user_id = ? AND date = ? AND start_time IS NOT NULL AND start_time != ''")
       .all(userId, now.date);
@@ -175,8 +175,8 @@ async function tickUser(db, userId, list, stats) {
       const task = { title: t.title, start: t.start_time, end: t.end_time || P.toHM(Math.min(end, 1439)) };
       await remind(db, userId, list, {
         key: `${t.id}|${now.date}|${ended ? 'end' : 'start'}`, urgency: 'high', ttl,
-        // Trong giờ làm: lặp đều đến khi xong hoặc hết giờ. Hết giờ mà chưa xong: hỏi han vài lần, thưa hơn.
-        every: ended ? Math.max(repeat, R.MISSED_MIN_GAP) : repeat,
+        // Trong giờ làm: nhắc đến khi xong hoặc hết giờ, giãn dần. Hết giờ mà chưa xong: hỏi han vài lần, thưa hơn.
+        every: times => R.taskGap(ended, times),
         max: ended ? R.MAX_MISSED : Infinity,
         build: (en, times) => ({ ...R.taskMessage({ task, ended, times })(en), tag: `task-${t.id}` })
       }, stats);

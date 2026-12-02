@@ -2137,7 +2137,6 @@ function bindSettings() {
       const remind_tasks = document.getElementById('setRemindTasks').checked;
       const quiet_hours_start = document.getElementById('setQuietStart').value;
       const quiet_hours_end = document.getElementById('setQuietEnd').value;
-      const notification_frequency = document.getElementById('setFrequency').value;
       const language = document.getElementById('setLanguage').value;
 
       await apiRequest('/api/user/settings', {
@@ -2151,9 +2150,7 @@ function bindSettings() {
           remind_tasks,
           quiet_hours_start,
           quiet_hours_end,
-          notification_frequency,
           language,
-          remind_repeat_minutes: Number(document.getElementById('setRemindRepeat').value),
           remind_overdue: document.getElementById('setRemindOverdue').checked
         })
       });
@@ -2249,9 +2246,7 @@ async function loadSettings() {
       document.getElementById('setRemindTasks').checked = !!s.remind_tasks;
       if (s.quiet_hours_start) document.getElementById('setQuietStart').value = s.quiet_hours_start;
       if (s.quiet_hours_end) document.getElementById('setQuietEnd').value = s.quiet_hours_end;
-      if (s.notification_frequency) document.getElementById('setFrequency').value = s.notification_frequency;
       if (s.language) document.getElementById('setLanguage').value = s.language;
-      if (s.remind_repeat_minutes) document.getElementById('setRemindRepeat').value = String(s.remind_repeat_minutes);
       document.getElementById('setRemindOverdue').checked = s.remind_overdue !== 0;
     }
   } catch (e) {}

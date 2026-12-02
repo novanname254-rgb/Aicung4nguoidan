@@ -1607,10 +1607,16 @@ const pushGrace = () => (pushOn() ? PUSH_GRACE_MS : 0);
 /** App vừa TỰ nhắc (own) ngay trước push này: cùng một lượt nhắc, push không cần kêu nữa. */
 const isDuplicatePush = (own, at, everyMs) => !!own && at - own < Math.min(everyMs / 2, PUSH_GRACE_MS);
 
-/** Số ms giữa hai lần nhắc một việc: trong giờ làm theo cài đặt; sau khi hết giờ thì thưa hơn. */
-function taskGapMs(ended) {
-  const repeat = (AppState.settings && AppState.settings.remind_repeat_minutes) || 15;
-  return (ended ? Math.max(repeat, (AppState.reminderPlan && AppState.reminderPlan.missed_gap) || 15) : repeat) * 60000;
+/**
+ * Số ms chờ trước lần nhắc tiếp theo, khi đã nhắc `times` lần trong giai đoạn này. Giãn dần (5, 7, 10, 15, 20 phút...)
+ * vì chưa bấm "Đã xong" thường là đang bận. Giống taskGap ở server/reminders.js (lịch lấy từ AppState.reminderPlan).
+ */
+const DEFAULT_NUDGE_GAPS = [5, 7, 10, 15, 20];
+const DEFAULT_MISSED_GAPS = [15, 20];
+function taskGapMs(ended, times = 1) {
+  const plan = AppState.reminderPlan || {};
+  const gaps = (ended ? plan.missed_gaps : plan.nudge_gaps) || (ended ? DEFAULT_MISSED_GAPS : DEFAULT_NUDGE_GAPS);
+  return gaps[Math.min(Math.max(1, times) - 1, gaps.length - 1)] * 60000;
 }
 
 /**
@@ -1637,7 +1643,7 @@ function onPushShown({ tag, slot, at = Date.now() }) {
     if (task && !late) {
       const ended = isPastEnd(task);
       const phase = ended ? 'end' : 'start';
-      if (e.phase === phase && isDuplicatePush(e.own, at, taskGapMs(ended))) return true;
+      if (e.phase === phase && isDuplicatePush(e.own, at, taskGapMs(ended, e.count))) return true;
       const times = countIn(e, task);
       // App đang hiện trên màn hình: vẫn cần thẻ có nút "Đã xong"; tiếng thì để thông báo push phát
       if (!document.hidden) showTaskReminder(task, ended, { alert: false, times });
@@ -1689,7 +1695,7 @@ function checkReminders() {
     const ended = nowMin >= end;
     const phase = ended ? 'end' : 'start';
     const count = e.phase === phase ? e.count || 0 : 0; // vừa hết giờ: hỏi ngay, không chờ hết khoảng nhắc lại
-    if (count && Date.now() - e.last < taskGapMs(ended) - TIMER_SLACK_MS) continue;
+    if (count && Date.now() - e.last < taskGapMs(ended, count) - TIMER_SLACK_MS) continue;
     if (ended && count >= maxMissed) continue;
     showTaskReminder(t, ended, { times: count });
     Object.assign(e, { last: Date.now(), own: Date.now(), phase, count: count + 1 });
@@ -1709,7 +1715,8 @@ function taskReminderText(t, overdue, times) {
 
 function showTaskReminder(t, overdue, { alert = true, times = 0 } = {}) {
   const stack = document.getElementById('reminderStack');
-  const repeat = (AppState.settings && AppState.settings.remind_repeat_minutes) || 15;
+  // "Nhắc lại sau": khoảng chờ của lần nhắc kế tiếp (lần này là lần thứ times + 1)
+  const repeat = Math.round(taskGapMs(overdue, times + 1) / 60000);
   stack.querySelector(`[data-reminder="${t.id}"]`)?.remove();
   const icon = overdue ? '💙' : '⏰';
   const title = overdue ? L('Có vẻ bạn đang bận nhỉ?', 'Looks like you were busy?')

@@ -14,11 +14,8 @@ const P = require('./planning');
 const GLASS_ML = 250;
 const GOAL_ML = 2000;
 const HARD_MOODS = ['Tired', 'Stressed', 'Sad', 'Anxious', 'Overwhelmed'];
-const PLANS = {
-  minimal: { water_minutes: 180, break_minutes: 180, cheer_times: [] },
-  normal: { water_minutes: 90, break_minutes: 120, cheer_times: ['08:30', '14:30', '20:00'] },
-  frequent: { water_minutes: 60, break_minutes: 60, cheer_times: ['08:30', '11:00', '14:30', '17:00', '20:00'] }
-};
+// Nhịp nhắc cố định (đã bỏ lựa chọn "Tần suất thông báo" trong Cài đặt): nước 90 phút, nghỉ mắt 2 giờ, 3 lời chúc mỗi ngày
+const PLAN = { water_minutes: 90, break_minutes: 120, cheer_times: ['08:30', '14:30', '20:00'] };
 const CHEER_WINDOW = 30; // phút: gửi trễ tối đa 30 phút so với giờ hẹn, lỡ hơn thì bỏ qua
 
 const WATER = [
@@ -102,7 +99,17 @@ const MOOD_LINES = [
   ['Trước khi nghỉ ngơi, bạn muốn kể hôm nay mình cảm thấy ra sao không?', 'Before you rest, would you like to note how you felt today?']
 ];
 const MAX_MISSED = MISSED.length;  // hỏi han tối đa 3 lần sau khi hết giờ
-const MISSED_MIN_GAP = 15;         // và cách nhau ít nhất 15 phút, để không thành thúc ép
+
+// Khoảng cách (phút) giữa các lần nhắc một việc chưa xong. Người dùng chưa bấm "Đã xong" thường là đang bận:
+// lần đầu nhắc lại khá sớm (5 phút, có thể chỉ là chưa thấy), sau đó giãn dần để không thành thúc ép.
+// Phần tử cuối dùng cho mọi lần sau đó.
+const NUDGE_GAPS = [5, 7, 10, 15, 20]; // trong giờ làm
+const MISSED_GAPS = [15, 20];          // sau khi hết giờ (tối đa MAX_MISSED lần, trong 1 giờ)
+/** Số phút chờ trước lần nhắc tiếp theo, khi đã nhắc `times` lần (>= 1) trong giai đoạn này. */
+const taskGap = (ended, times) => {
+  const gaps = ended ? MISSED_GAPS : NUDGE_GAPS;
+  return gaps[Math.min(Math.max(1, times) - 1, gaps.length - 1)];
+};
 
 const taskLine = (list, times, task, en) => list[times % list.length][en ? 1 : 0]
   .replace(/\{(task|end)\}/g, (_, k) => (k === 'task' ? task.title : task.end));
@@ -117,9 +124,9 @@ function taskMessage({ task, ended, times }) {
 }
 
 const isOff = v => v !== null && v !== undefined && v !== '' && Number(v) === 0; // cột mới chưa có giá trị = đang bật
-const planFor = settings => PLANS[settings && settings.notification_frequency] || PLANS.normal;
+const planFor = () => PLAN;
 /** Phần trình duyệt cần để nhắc giống hệt máy chủ khi đang mở app. */
-const clientPlan = settings => ({ ...planFor(settings), nudge: NUDGE, missed: MISSED, missed_gap: MISSED_MIN_GAP });
+const clientPlan = () => ({ ...PLAN, nudge: NUDGE, missed: MISSED, nudge_gaps: NUDGE_GAPS, missed_gaps: MISSED_GAPS });
 const seed = text => crypto.createHash('sha256').update(String(text)).digest().readUInt16BE(0);
 const dayNumber = date => Math.round(Date.parse(date + 'T00:00:00Z') / 86400000);
 
@@ -205,7 +212,7 @@ function cheerMessage({ userId, date, slot, gentle }) {
   const [pool, vi, en] = at < 720 ? [MORNING, '☀️ Chào ngày mới', '☀️ Good morning'] : at < 1080 ? [AFTERNOON, '✨ Tiếp năng lượng', '✨ Energy boost'] : [EVENING, '🌙 Buổi tối nhẹ nhàng', '🌙 Easy evening'];
   const list = gentle ? GENTLE : pool;
   // Hai giờ hẹn trong cùng một buổi (hoặc cùng danh sách GENTLE) lấy hai câu cách xa nhau
-  const step = PLANS.frequent.cheer_times.indexOf(slot);
+  const step = PLAN.cheer_times.indexOf(slot);
   const line = list[(dayNumber(date) + Math.max(0, step) * 3 + seed(userId)) % list.length];
   return isEn => ({ title: gentle ? (isEn ? '💙 A gentle note' : '💙 Nhắn nhẹ cho bạn') : (isEn ? en : vi), body: line[isEn ? 1 : 0] });
 }
@@ -349,4 +356,4 @@ function mutedTasks(settings) {
   }
 }
 
-module.exports = { extraReminders, extraKey, mutedTasks, NUDGE, MISSED, MAX_MISSED, MISSED_MIN_GAP, taskMessage, inQuiet, pushTtl, GLASS_ML, GOAL_ML, PLANS, CHEER_WINDOW, isOff, planFor, clientPlan, wakeWindow, cheerSlot, waterNeeded, waterToday, isHardDay, waterMessage, cheerMessage };
+module.exports = { extraReminders, extraKey, mutedTasks, NUDGE, MISSED, MAX_MISSED, NUDGE_GAPS, MISSED_GAPS, taskGap, taskMessage, inQuiet, pushTtl, GLASS_ML, GOAL_ML, PLAN, CHEER_WINDOW, isOff, planFor, clientPlan, wakeWindow, cheerSlot, waterNeeded, waterToday, isHardDay, waterMessage, cheerMessage };

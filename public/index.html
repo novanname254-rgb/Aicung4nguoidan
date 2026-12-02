@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=20261202b" />
+  <link rel="stylesheet" href="/css/style.css?v=20261202c" />
 
   <!-- Chart.js for Responsive Health & Productivity Analytics -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -1000,11 +1000,8 @@
 
                   <div class="form-row">
                     <div class="form-group">
-                      <label>Nhắc lại nếu chưa xác nhận hoàn thành sau</label>
-                      <select id="setRemindRepeat" class="form-control">
-                        <option value="5">5 phút</option><option value="10">10 phút</option><option value="15" selected>15 phút</option><option value="20">20 phút</option><option value="30">30 phút</option><option value="45">45 phút</option><option value="60">60 phút</option>
-                      </select>
-                      <small class="muted-text">Nhắc đều đến khi bạn đánh dấu xong hoặc hết giờ của việc. Hết giờ mà chưa xong, app hỏi thăm thêm tối đa 3 lần.</small>
+                      <label>Nhắc lại việc chưa xong</label>
+                      <small class="muted-text">Chưa bấm "Đã xong" thường là bạn đang bận, nên app nhắc lại thưa dần: sau 5 phút, rồi 7, 10, 15 phút, sau đó 20 phút một lần cho đến khi xong hoặc hết giờ. Hết giờ mà chưa xong, app hỏi thăm thêm tối đa 3 lần.</small>
                     </div>
                     <div class="form-group" style="justify-content: flex-end;">
                       <label class="inline-check"><input type="checkbox" id="setRemindOverdue" checked /> Cảnh báo khi mục tiêu có nguy cơ không kịp</label>
@@ -1038,16 +1035,6 @@
                     </div>
                   </div>
                   <p class="muted-text quiet-hint">🌙 Trong giờ yên tĩnh, mọi lời nhắc tự động đều tắt, kể cả khi đã đóng app.</p>
-
-                  <div class="form-group">
-                    <label data-i18n="notificationFreq">Tần suất thông báo</label>
-                    <select id="setFrequency" class="form-control">
-                      <option value="minimal" data-i18n="freqMinimal">Tối thiểu (Chỉ việc quan trọng)</option>
-                      <option value="normal" selected data-i18n="freqNormal">Vừa phải (Theo nhịp sinh học)</option>
-                      <option value="frequent" data-i18n="freqFrequent">Thường xuyên</option>
-                    </select>
-                    <small class="muted-text">Tối thiểu: nước và nghỉ mắt 3 giờ/lần, không gửi lời chúc. Vừa phải: nước 90 phút/lần, nghỉ mắt 2 giờ/lần, 3 lời chúc/ngày. Thường xuyên: nước và nghỉ mắt 1 giờ/lần, 5 lời chúc/ngày.</small>
-                  </div>
 
                   <div class="form-group">
                     <label data-i18n="languagePreference">Ngôn ngữ ứng dụng</label>
@@ -1536,18 +1523,18 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- SCRIPTS -->
-  <script src="/js/i18n.js?v=20261202b"></script>
-  <script src="/js/i18n-auto.js?v=20261202b"></script>
-  <script src="/js/mood-ui.js?v=20261202b"></script>
-  <script src="/js/wellbeing.js?v=20261202b"></script>
-  <script src="/js/app.js?v=20261202b"></script>
-  <script src="/js/planning-ui.js?v=20261202b"></script>
-  <script src="/js/chat-forms.js?v=20261202b"></script>
-  <script src="/js/create-studio.js?v=20261202b"></script>
-  <script src="/js/ai-sessions.js?v=20261202b"></script>
-  <script src="/js/ai-bubble.js?v=20261202b"></script>
-  <script src="/js/onboarding.js?v=20261202b"></script>
-  <script src="/js/push-ui.js?v=20261202b"></script>
-  <script src="/js/tour.js?v=20261202b"></script>
+  <script src="/js/i18n.js?v=20261202c"></script>
+  <script src="/js/i18n-auto.js?v=20261202c"></script>
+  <script src="/js/mood-ui.js?v=20261202c"></script>
+  <script src="/js/wellbeing.js?v=20261202c"></script>
+  <script src="/js/app.js?v=20261202c"></script>
+  <script src="/js/planning-ui.js?v=20261202c"></script>
+  <script src="/js/chat-forms.js?v=20261202c"></script>
+  <script src="/js/create-studio.js?v=20261202c"></script>
+  <script src="/js/ai-sessions.js?v=20261202c"></script>
+  <script src="/js/ai-bubble.js?v=20261202c"></script>
+  <script src="/js/onboarding.js?v=20261202c"></script>
+  <script src="/js/push-ui.js?v=20261202c"></script>
+  <script src="/js/tour.js?v=20261202c"></script>
 </body>
 </html>

@@ -555,8 +555,6 @@ async function routeRequest(req, res) {
                 remind_health = COALESCE(?, remind_health),
                 remind_mood = COALESCE(?, remind_mood),
                 remind_tasks = COALESCE(?, remind_tasks),
-                notification_frequency = COALESCE(?, notification_frequency),
-                remind_repeat_minutes = COALESCE(?, remind_repeat_minutes),
                 remind_overdue = COALESCE(?, remind_overdue),
                 remind_cheer = COALESCE(?, remind_cheer),
                 remind_off = COALESCE(?, remind_off),
@@ -569,8 +567,6 @@ async function routeRequest(req, res) {
             body.remind_health !== undefined ? (body.remind_health ? 1 : 0) : null,
             body.remind_mood !== undefined ? (body.remind_mood ? 1 : 0) : null,
             body.remind_tasks !== undefined ? (body.remind_tasks ? 1 : 0) : null,
-            body.notification_frequency,
-            [5, 10, 15, 20, 30, 45, 60].includes(Number(body.remind_repeat_minutes)) ? Number(body.remind_repeat_minutes) : null,
             body.remind_overdue !== undefined ? (body.remind_overdue ? 1 : 0) : null,
             body.remind_cheer !== undefined ? (body.remind_cheer ? 1 : 0) : null,
             Array.isArray(body.remind_off) ? JSON.stringify(body.remind_off.filter(x => typeof x === 'string' && x.length <= 120).slice(-100)) : null,
@@ -623,7 +619,7 @@ async function routeRequest(req, res) {
           return sendJSON(res, 200, { success: true, ...Remind.waterMessage({ userId: user.id, date: now.date, nowMin: P.toMin(now.time), ml, gentle })(isEn) });
         }
         const slot = parsedUrl.query.slot;
-        if (parsedUrl.query.kind !== 'cheer' || !Remind.PLANS.frequent.cheer_times.includes(slot)) return sendJSON(res, 400, { success: false, message: 'Not found.' });
+        if (parsedUrl.query.kind !== 'cheer' || !Remind.PLAN.cheer_times.includes(slot)) return sendJSON(res, 400, { success: false, message: 'Not found.' });
         return sendJSON(res, 200, { success: true, ...Remind.cheerMessage({ userId: user.id, date: now.date, slot, gentle })(isEn) });
       }
 
